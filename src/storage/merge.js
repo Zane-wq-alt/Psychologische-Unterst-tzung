@@ -143,6 +143,7 @@
     var stats = { added: 0, removed: 0, updated: 0, conflicts: [] };
     var keyedRemoved = Object.create(null);
     var keyedAdded = Object.create(null);
+    var keyedUpdated = Object.create(null);
 
     Object.keys(keys).forEach(function (k) {
       var l = L[k], r = R[k];
@@ -167,9 +168,10 @@
 
       if (item.keyed) {
         var coll = item.path[0];
-        if (r) (keyedAdded[coll] = keyedAdded[coll] || []).push(r.value);
+        if (r && l) (keyedUpdated[coll] = keyedUpdated[coll] || Object.create(null))[item.path[1]] = r.value;
+        else if (r) (keyedAdded[coll] = keyedAdded[coll] || []).push(r.value);
         else (keyedRemoved[coll] = keyedRemoved[coll] || Object.create(null))[item.path[1]] = true;
-        if (r) stats.added += 1; else stats.removed += 1;
+        if (r && l) stats.updated += 1; else if (r) stats.added += 1; else stats.removed += 1;
       } else {
         if (r) setNested(merged, item.path, clone(r.value)); else deleteNested(merged, item.path);
         stats.updated += 1;
@@ -178,11 +180,15 @@
 
     // Коллекции: сохраняем локальный порядок, затем дописываем новые облачные записи в их порядке.
     KEYED.forEach(function (coll) {
-      if (!keyedRemoved[coll] && !keyedAdded[coll]) return;
+      if (!keyedRemoved[coll] && !keyedAdded[coll] && !keyedUpdated[coll]) return;
       var seen = Object.create(null);
       var kept = (Array.isArray(local[coll]) ? local[coll] : []).filter(function (item) {
         var token = recordToken(coll, item, seen);
         return !(keyedRemoved[coll] && keyedRemoved[coll][token]);
+      }).map(function (item) {
+        var token = recordToken(coll, item, Object.create(null));
+        return keyedUpdated[coll] && keyedUpdated[coll][token] !== undefined
+          ? clone(keyedUpdated[coll][token]) : item;
       });
       merged[coll] = kept.concat(clone(keyedAdded[coll] || []));
     });
