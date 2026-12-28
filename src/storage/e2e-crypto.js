@@ -135,7 +135,7 @@
           (!Number.isInteger(wrap.iter) || wrap.iter < minIterations || wrap.iter > MAX_ITERATIONS)) throw fail("e2e-kdf-out-of-range");
       try {
         if (fromBase64(wrap.salt).length !== 16 || fromBase64(wrap.iv).length !== 12 ||
-            fromBase64(wrap.wk).length !== 40) throw fail("e2e-malformed");
+            fromBase64(wrap.wk).length !== 48) throw fail("e2e-malformed");
       } catch (error) {
         if (error && error.code === "e2e-malformed") throw error;
         throw fail("e2e-malformed");
