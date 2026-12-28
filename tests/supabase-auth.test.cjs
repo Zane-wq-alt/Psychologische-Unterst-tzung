@@ -124,3 +124,61 @@ test("new-account signup confirmation callback is accepted", async () => {
   assert.equal(result.ok, true);
   assert.equal(auth.getSession().user.email, "new@example.com");
 });
+
+
+test("a temporary refresh network failure preserves the session for a later retry", async () => {
+  const storage = memoryStore();
+  let refreshAttempts = 0;
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async (url) => {
+      if (url.endsWith("/auth/v1/verify")) return response(200, {
+        access_token: "initial-access", refresh_token: "valid-refresh", expires_in: 3600,
+        user: { id: "u1", email: "person@example.com" }
+      });
+      if (url.includes("grant_type=refresh_token")) {
+        refreshAttempts++;
+        if (refreshAttempts === 1) throw new TypeError("network unavailable");
+        return response(200, {
+          access_token: "renewed-access", refresh_token: "rotated-refresh", expires_in: 3600,
+          user: { id: "u1", email: "person@example.com" }
+        });
+      }
+      throw new Error("unexpected request");
+    }
+  });
+  await auth.handleCallback({ search: "?token_hash=one-time&type=email", pathname: "/", hash: "" }, null);
+  const expired = JSON.parse(storage.getItem("opora_supabase_session_v1"));
+  expired.expires_at = 1;
+  storage.setItem("opora_supabase_session_v1", JSON.stringify(expired));
+
+  await assert.rejects(auth.getAccessToken(), /network unavailable/);
+  assert.equal(auth.getSession().refresh_token, "valid-refresh");
+  assert.notEqual(storage.getItem("opora_supabase_session_v1"), null);
+
+  assert.equal(await auth.getAccessToken(), "renewed-access");
+  assert.equal(auth.getSession().refresh_token, "rotated-refresh");
+  assert.equal(refreshAttempts, 2);
+});
+
+test("an explicit invalid-refresh-token response clears the expired session", async () => {
+  const storage = memoryStore();
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async (url) => {
+      if (url.endsWith("/auth/v1/verify")) return response(200, {
+        access_token: "initial-access", refresh_token: "revoked-refresh", expires_in: 3600,
+        user: { id: "u1", email: "person@example.com" }
+      });
+      return response(400, { error: "invalid_grant" });
+    }
+  });
+  await auth.handleCallback({ search: "?token_hash=one-time&type=email", pathname: "/", hash: "" }, null);
+  const expired = JSON.parse(storage.getItem("opora_supabase_session_v1"));
+  expired.expires_at = 1;
+  storage.setItem("opora_supabase_session_v1", JSON.stringify(expired));
+
+  await assert.rejects(auth.getAccessToken(), /supabase-auth-http-400/);
+  assert.equal(auth.getSession(), null);
+  assert.equal(storage.getItem("opora_supabase_session_v1"), null);
+});
