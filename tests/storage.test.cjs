@@ -530,3 +530,47 @@ test("default retention keeps ten ordinary restore points", () => {
   for (let i = 0; i < 15; i += 1) { state.notes = [{ t: String(i) }]; assert.equal(db.replaceState(state, "x").ok, true); }
   assert.equal(db.listBackups().length, 10);
 });
+
+
+test("replaceState refuses to overwrite changes made by another tab", () => {
+  const storage = memoryStorage({ opora_v2: JSON.stringify({ ci: [{ d: "initial" }] }) });
+  const firstTab = OporaStorage.create({ defaults, storage });
+  const secondTab = OporaStorage.create({ defaults, storage });
+  const first = firstTab.load();
+  const second = secondTab.load();
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+
+  const changed = { ...second.state, ci: [{ d: "from second tab" }] };
+  assert.equal(secondTab.save(changed).ok, true);
+  const replacement = { ...first.state, ci: [{ d: "stale import" }] };
+  const result = firstTab.replaceState(replacement, "before-import");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "external-change");
+  assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "from second tab" }]);
+  assert.equal(firstTab.listBackups().length, 0);
+});
+
+test("restoreBackup refuses to overwrite changes made by another tab", () => {
+  const storage = memoryStorage({ opora_v2: JSON.stringify({ ci: [{ d: "initial" }] }) });
+  const firstTab = OporaStorage.create({ defaults, storage });
+  const secondTab = OporaStorage.create({ defaults, storage });
+  const first = firstTab.load();
+  const second = secondTab.load();
+  const backupKey = "opora_v2_backup_1800000000000";
+  storage.setItem(backupKey, JSON.stringify({
+    format: "opora-local-backup",
+    backupVersion: 1,
+    sourceKey: "opora_v2",
+    reason: "test",
+    raw: JSON.stringify({ ci: [{ d: "backup" }] })
+  }));
+
+  assert.equal(secondTab.save({ ...second.state, ci: [{ d: "newer tab data" }] }).ok, true);
+  const result = firstTab.restoreBackup(backupKey);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "external-change");
+  assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "newer tab data" }]);
+});

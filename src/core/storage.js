@@ -451,6 +451,11 @@
       var oldRaw;
       try { oldRaw = readCurrentRaw(); }
       catch (error) { return { ok: false, error: "read-failed", detail: error }; }
+      // Imports and selective replacements must honor the same multi-tab
+      // optimistic concurrency guard as regular saves.
+      if (knownRaw !== undefined && oldRaw !== knownRaw) {
+        return { ok: false, error: "external-change" };
+      }
       var result = writeWithBackup(normalized, reason || "replace-data", oldRaw);
       if (!result.ok) return result;
       remember();
@@ -519,12 +524,18 @@
       var raw;
       try { raw = readCurrentRaw(); }
       catch (error) { return { ok: false, error: "read-failed", detail: error }; }
+      if (knownRaw !== undefined && raw !== knownRaw) {
+        return { ok: false, error: "external-change" };
+      }
 
       var currentBackup;
       try { currentBackup = backupRaw(raw, "before-restore"); }
       catch (error) { return { ok: false, error: "backup-failed", detail: error }; }
 
       try {
+        if (readCurrentRaw() !== raw) {
+          return { ok: false, error: "external-change", backupKey: currentBackup };
+        }
         storage.setItem(key, entry.raw);
         var restored = storage.getItem(key);
         if (restored !== entry.raw) throw new Error("restore-verification-failed");
