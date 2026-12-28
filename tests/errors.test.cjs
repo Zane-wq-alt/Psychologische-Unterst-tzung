@@ -59,3 +59,70 @@ test("exportText contains diagnostic summaries without changing the journal", ()
   assert.equal(errors.count(), 1);
   errors.clear();
 });
+
+
+function withLocalStorage(storage, run) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: storage
+  });
+  try { run(); }
+  finally {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else delete globalThis.localStorage;
+    errors.clear();
+  }
+}
+
+function createMemoryStorage(seed) {
+  const values = new Map(Object.entries(seed || {}));
+  return {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(String(key), String(value)); },
+    removeItem(key) { values.delete(key); }
+  };
+}
+
+test("journal persists only its bounded diagnostic entries in local storage", () => {
+  const storage = createMemoryStorage();
+  withLocalStorage(storage, () => {
+    errors.clear();
+    errors.report(new Error("persisted-error"), "persistence-test");
+    const saved = JSON.parse(storage.getItem(errors.LOG_KEY));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].message, "persisted-error");
+    assert.equal(saved[0].context, "persistence-test");
+    assert.equal(errors.list().length, 1);
+    errors.clear();
+    assert.equal(storage.getItem(errors.LOG_KEY), null);
+  });
+});
+
+test("malformed stored journal is ignored and replaced safely on next report", () => {
+  const storage = createMemoryStorage({ [errors.LOG_KEY]: "{invalid-json" });
+  withLocalStorage(storage, () => {
+    assert.deepEqual(errors.list(), []);
+    errors.report(new Error("fresh-entry"), "recovery-test");
+    const saved = JSON.parse(storage.getItem(errors.LOG_KEY));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].message, "fresh-entry");
+  });
+});
+
+test("unavailable or failing local storage never breaks error reporting", () => {
+  const throwingStorage = {
+    getItem() { throw new Error("blocked"); },
+    setItem() { throw new Error("blocked"); },
+    removeItem() { throw new Error("blocked"); }
+  };
+  withLocalStorage(throwingStorage, () => {
+    errors.clear();
+    const entry = errors.report(new Error("memory-fallback"), "fallback-test");
+    assert.equal(entry.message, "memory-fallback");
+    assert.equal(errors.count(), 1);
+    assert.equal(errors.list()[0].context, "fallback-test");
+    errors.clear();
+    assert.equal(errors.count(), 0);
+  });
+});
