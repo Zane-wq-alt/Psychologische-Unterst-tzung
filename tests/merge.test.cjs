@@ -89,6 +89,42 @@ test("events with the same stable id merge as one record and report concurrent e
   assert.deepEqual(editWins.stats.conflicts.map((item) => item.kind), ["edit-vs-delete"]);
 });
 
+function legacyStable(value) {
+  if (Array.isArray(value)) return "[" + value.map(legacyStable).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + legacyStable(value[key])).join(",") + "}";
+  return JSON.stringify(value === undefined ? null : value);
+}
+function legacyHash(value) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+test("event edits remain compatible with cloudBase fingerprints from the previous format", () => {
+  const start = empty();
+  start.ev.push({ id: "legacy-1", d: "2026-11-17", n: "Исходное", c: 1 });
+  const oldHash = legacyHash(legacyStable(start.ev[0]));
+  const oldBase = { [JSON.stringify(["ev", "hash:" + oldHash + "#0"])]: oldHash };
+
+  const localEdit = clone(start); localEdit.ev[0].n = "Локальная правка";
+  const keepLocal = OporaMerge.merge({ base: oldBase, local: localEdit, remote: clone(start), defaults: D });
+  assert.equal(keepLocal.state.ev.length, 1);
+  assert.equal(keepLocal.state.ev[0].n, "Локальная правка");
+  assert.deepEqual(keepLocal.stats.conflicts, []);
+
+  const remoteEdit = clone(start); remoteEdit.ev[0].n = "Облачная правка";
+  const takeRemote = OporaMerge.merge({ base: oldBase, local: clone(start), remote: remoteEdit, defaults: D });
+  assert.equal(takeRemote.state.ev.length, 1);
+  assert.equal(takeRemote.state.ev[0].n, "Облачная правка");
+  assert.deepEqual(takeRemote.stats.conflicts, []);
+});
+
 test("identical duplicate records are counted, not collapsed", () => {
   const start = empty(); start.cp = ["фраза", "фраза"];
   const base = OporaMerge.fingerprint(start);
