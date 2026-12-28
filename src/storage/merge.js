@@ -47,6 +47,19 @@
   function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function pathKey(parts) { return JSON.stringify(parts); }
 
+  // События имеют постоянный id: изменение такого события должно конфликтовать
+  // с параллельной правкой, а не превращаться в две независимые записи.
+  function recordToken(collection, item, seen) {
+    var identity = collection === "ev" && isObject(item) &&
+      ((typeof item.id === "string" && item.id.length > 0) ||
+       (typeof item.id === "number" && Number.isFinite(item.id)))
+      ? "id:" + String(item.id)
+      : "hash:" + hash(stable(item));
+    var n = seen[identity] || 0;
+    seen[identity] = n + 1;
+    return identity + "#" + n;
+  }
+
   // Разворачивает состояние в плоскую таблицу листьев: ключ пути -> { path, value, hash, keyed }.
   function flatten(state) {
     var leaves = Object.create(null);
@@ -66,10 +79,7 @@
       if (KEYED.indexOf(key) !== -1 && Array.isArray(value)) {
         var seen = Object.create(null);
         value.forEach(function (item) {
-          var h = hash(stable(item));
-          var n = seen[h] || 0;
-          seen[h] = n + 1;
-          put([key, h + "#" + n], item, true);
+          put([key, recordToken(key, item, seen)], item, true);
         });
       } else {
         walk(value, [key]);
@@ -154,10 +164,8 @@
       if (!keyedRemoved[coll] && !keyedAdded[coll]) return;
       var seen = Object.create(null);
       var kept = (Array.isArray(local[coll]) ? local[coll] : []).filter(function (item) {
-        var h = hash(stable(item));
-        var n = seen[h] || 0;
-        seen[h] = n + 1;
-        return !(keyedRemoved[coll] && keyedRemoved[coll][h + "#" + n]);
+        var token = recordToken(coll, item, seen);
+        return !(keyedRemoved[coll] && keyedRemoved[coll][token]);
       });
       merged[coll] = kept.concat(clone(keyedAdded[coll] || []));
     });
