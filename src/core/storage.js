@@ -277,6 +277,9 @@
       }
 
       try {
+        if (storage.getItem(key) !== targetRaw) {
+          return { ok: false, error: "external-change", backupKey: backupKey };
+        }
         storage.setItem(key, serialized);
         var written = storage.getItem(key);
         if (written !== serialized) throw new Error("write-verification-failed");
@@ -524,10 +527,6 @@
       var raw;
       try { raw = readCurrentRaw(); }
       catch (error) { return { ok: false, error: "read-failed", detail: error }; }
-      if (knownRaw !== undefined && raw !== knownRaw) {
-        return { ok: false, error: "external-change" };
-      }
-
       var currentBackup;
       try { currentBackup = backupRaw(raw, "before-restore"); }
       catch (error) { return { ok: false, error: "backup-failed", detail: error }; }

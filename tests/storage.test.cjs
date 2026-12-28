@@ -532,45 +532,49 @@ test("default retention keeps ten ordinary restore points", () => {
 });
 
 
-test("replaceState refuses to overwrite changes made by another tab", () => {
-  const storage = memoryStorage({ opora_v2: JSON.stringify({ ci: [{ d: "initial" }] }) });
-  const firstTab = OporaStorage.create({ defaults, storage });
-  const secondTab = OporaStorage.create({ defaults, storage });
-  const first = firstTab.load();
-  const second = secondTab.load();
-  assert.equal(first.ok, true);
-  assert.equal(second.ok, true);
+test("replaceState aborts if another tab writes during backup creation", () => {
+  const raw = JSON.stringify({ ci: [{ d: "initial" }] });
+  const storage = memoryStorage({ opora_v2: raw });
+  const db = OporaStorage.create({ defaults, storage });
+  const loaded = db.load();
+  const originalSet = storage.setItem;
+  let injected = false;
+  storage.setItem = function (key, value) {
+    originalSet.call(storage, key, value);
+    if (!injected && String(key).startsWith("opora_v2_backup_")) {
+      injected = true;
+      originalSet.call(storage, "opora_v2", JSON.stringify({ ci: [{ d: "concurrent write" }] }));
+    }
+  };
 
-  const changed = { ...second.state, ci: [{ d: "from second tab" }] };
-  assert.equal(secondTab.save(changed).ok, true);
-  const replacement = { ...first.state, ci: [{ d: "stale import" }] };
-  const result = firstTab.replaceState(replacement, "before-import");
-
+  const result = db.replaceState({ ...loaded.state, ci: [{ d: "replacement" }] }, "before-import");
   assert.equal(result.ok, false);
   assert.equal(result.error, "external-change");
-  assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "from second tab" }]);
-  assert.equal(firstTab.listBackups().length, 0);
+  assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "concurrent write" }]);
+  assert.ok(result.backupKey, "the pre-write snapshot remains available");
 });
 
-test("restoreBackup refuses to overwrite changes made by another tab", () => {
+test("restoreBackup allows an explicit restore and backs up the current other-tab data", () => {
   const storage = memoryStorage({ opora_v2: JSON.stringify({ ci: [{ d: "initial" }] }) });
   const firstTab = OporaStorage.create({ defaults, storage });
   const secondTab = OporaStorage.create({ defaults, storage });
-  const first = firstTab.load();
+  firstTab.load();
   const second = secondTab.load();
   const backupKey = "opora_v2_backup_1800000000000";
+  const backupRaw = JSON.stringify({ ci: [{ d: "backup" }] });
   storage.setItem(backupKey, JSON.stringify({
     format: "opora-local-backup",
     backupVersion: 1,
     sourceKey: "opora_v2",
     reason: "test",
-    raw: JSON.stringify({ ci: [{ d: "backup" }] })
+    raw: backupRaw
   }));
 
   assert.equal(secondTab.save({ ...second.state, ci: [{ d: "newer tab data" }] }).ok, true);
+  const currentRaw = storage.getItem("opora_v2");
   const result = firstTab.restoreBackup(backupKey);
 
-  assert.equal(result.ok, false);
-  assert.equal(result.error, "external-change");
-  assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "newer tab data" }]);
+  assert.equal(result.ok, true);
+  assert.equal(JSON.parse(storage.getItem(result.backupKey)).raw, currentRaw);
+  assert.equal(storage.getItem("opora_v2"), backupRaw);
 });
