@@ -14,6 +14,7 @@
   var MAX_TEXT = 300;
   var TOAST_GAP_MS = 8000;
   var memory = [];
+  var storageFailed = false;
   var lastToastAt = 0;
   var installed = false;
 
@@ -29,6 +30,7 @@
   }
 
   function readStored() {
+    if (storageFailed) return null;
     var store = storageOrNull();
     if (!store) return null;
     try {
@@ -46,7 +48,12 @@
     memory = entries;
     var store = storageOrNull();
     if (!store) return;
-    try { store.setItem(LOG_KEY, JSON.stringify(entries)); } catch (_) { /* журнал необязателен */ }
+    try {
+      store.setItem(LOG_KEY, JSON.stringify(entries));
+      storageFailed = false;
+    } catch (_) {
+      storageFailed = true;
+    }
   }
 
   function describe(error) {
@@ -122,7 +129,12 @@
     memory = [];
     var store = storageOrNull();
     if (!store) return;
-    try { store.removeItem(LOG_KEY); } catch (_) {}
+    try {
+      store.removeItem(LOG_KEY);
+      storageFailed = false;
+    } catch (_) {
+      storageFailed = true;
+    }
   }
 
   function exportText() {
