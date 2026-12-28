@@ -112,6 +112,14 @@ test("timestamp-keyed records remain compatible with legacy content-hash cloudBa
     assert.equal(result.state[collection].length, 1);
     assert.match(JSON.stringify(result.state[collection][0]), /Локальная правка/);
     assert.deepEqual(result.stats.conflicts, []);
+
+    const remoteEdit = clone(start);
+    if (collection === "ci") remoteEdit[collection][0].n = "Облачная правка";
+    else remoteEdit[collection][0].sg = "Облачная правка";
+    const takeRemote = OporaMerge.merge({ base: oldBase, local: clone(start), remote: remoteEdit, defaults: D });
+    assert.equal(takeRemote.state[collection].length, 1);
+    assert.match(JSON.stringify(takeRemote.state[collection][0]), /Облачная правка/);
+    assert.deepEqual(takeRemote.stats.conflicts, []);
   }
 });
 
