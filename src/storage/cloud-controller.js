@@ -32,8 +32,19 @@
     var sync = options.sync || OporaCloudSync.create({ transport: transport, revision: options.revision });
     var pending = null;
 
-    function status() {
+    function invalidateIfSignedOut() {
       var session = auth.getSession();
+      if (!session) {
+        sync.disable();
+        if (e2e) e2e.lock();
+        freshRecoveryKey = null;
+        pending = null;
+      }
+      return session;
+    }
+
+    function status() {
+      var session = invalidateIfSignedOut();
       return {
         configured: (typeof auth.configured !== "function" || auth.configured()) &&
           !!(transport.configured && transport.configured()),
@@ -48,17 +59,23 @@
     }
 
     function enable(consent) {
-      if (!auth.getSession()) return { ok: false, error: "auth-required" };
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       if (e2e && e2e.state() !== "unlocked") return { ok: false, error: "e2e-locked" };
       if (freshRecoveryKey) return { ok: false, error: "e2e-recovery-key-not-confirmed" };
       return sync.enable(consent);
     }
 
     async function guarded(action) {
-      if (!auth.getSession()) return { ok: false, error: "auth-required" };
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       if (!e2e) return { ok: false, error: "e2e-not-available" };
-      try { return await action(); }
-      catch (error) { return { ok: false, error: (error && error.code) || "e2e-failed" }; }
+      try {
+        var result = await action();
+        if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+        return result;
+      } catch (error) {
+        if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+        return { ok: false, error: (error && error.code) || "e2e-failed" };
+      }
     }
 
     // Новая фраза, если в облаке ещё ничего нет; иначе фраза проверяется на существующих данных.
@@ -89,8 +106,9 @@
     function lockE2E() { sync.disable(); if (e2e) e2e.lock(); freshRecoveryKey = null; return { ok: true }; }
 
     async function syncNow(snapshot, revision) {
-      if (!auth.getSession()) return { ok: false, error: "auth-required" };
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       var result = await sync.sync(snapshot, revision);
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       if (result.remoteSnapshot && result.remoteRevision !== undefined) {
         pending = { snapshot: result.remoteSnapshot, revision: result.remoteRevision };
       } else if (result.error === "remote-available" && result.remoteSnapshot) {
@@ -105,8 +123,9 @@
     }
 
     async function deleteRemote() {
-      if (!auth.getSession()) return { ok: false, error: "auth-required" };
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       var result = await sync.deleteRemote();
+      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       if (result.ok) pending = null;
       return result;
     }
