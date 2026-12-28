@@ -182,13 +182,13 @@
     KEYED.forEach(function (coll) {
       if (!keyedRemoved[coll] && !keyedAdded[coll] && !keyedUpdated[coll]) return;
       var seen = Object.create(null);
-      var kept = (Array.isArray(local[coll]) ? local[coll] : []).filter(function (item) {
+      var kept = [];
+      (Array.isArray(local[coll]) ? local[coll] : []).forEach(function (item) {
         var token = recordToken(coll, item, seen);
-        return !(keyedRemoved[coll] && keyedRemoved[coll][token]);
-      }).map(function (item) {
-        var token = recordToken(coll, item, Object.create(null));
-        return keyedUpdated[coll] && keyedUpdated[coll][token] !== undefined
-          ? clone(keyedUpdated[coll][token]) : item;
+        if (keyedRemoved[coll] && keyedRemoved[coll][token]) return;
+        if (keyedUpdated[coll] && Object.prototype.hasOwnProperty.call(keyedUpdated[coll], token)) {
+          kept.push(clone(keyedUpdated[coll][token]));
+        } else kept.push(item);
       });
       merged[coll] = kept.concat(clone(keyedAdded[coll] || []));
     });
