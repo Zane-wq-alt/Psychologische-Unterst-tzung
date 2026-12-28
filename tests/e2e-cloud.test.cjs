@@ -294,3 +294,26 @@ test("E2E KDF iteration counts must be integers and stay in the supported range"
   await assert.rejects(Crypto.rewrapPassphrase(vault.dek, vault.wraps, "a different long phrase", { iterations: 100000.5 }),
     { code: "e2e-kdf-out-of-range" });
 });
+
+
+test("a local dirty passphrase rotation detects a concurrent remote rotation during push", async () => {
+  const server = fakeServer();
+  const first = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await first.e2e.setup(PASS);
+  await first.push({ snapshot: secret, ifMatch: 0 });
+
+  const stale = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await stale.e2e.unlock(PASS);
+  await stale.e2e.changePassphrase("local rotated passphrase");
+
+  const other = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await other.e2e.unlock(PASS);
+  await other.e2e.changePassphrase("remote rotated passphrase");
+  await other.push({ snapshot: secret, ifMatch: 1 });
+
+  const conflict = await stale.push({ snapshot: secret, ifMatch: 1 });
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.keyWrapsChanged, true);
+  assert.equal(conflict.snapshot, null, "conflicting ciphertext must not be exposed");
+  assert.equal(stale.e2e.state(), "locked", "the stale device must require re-verification");
+});
