@@ -47,14 +47,17 @@
   function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function pathKey(parts) { return JSON.stringify(parts); }
 
-  // События имеют постоянный id: изменение такого события должно конфликтовать
-  // с параллельной правкой, а не превращаться в две независимые записи.
+  // Для событий используется постоянный id, для чек-инов и эпизодов — их
+  // существующая временная метка t. Это позволяет распознавать правки записи.
   function recordToken(collection, item, seen) {
-    var identity = collection === "ev" && isObject(item) &&
+    var hasEventId = collection === "ev" && isObject(item) &&
       ((typeof item.id === "string" && item.id.length > 0) ||
-       (typeof item.id === "number" && Number.isFinite(item.id)))
-      ? "id:" + String(item.id)
-      : "hash:" + hash(stable(item));
+       (typeof item.id === "number" && Number.isFinite(item.id)));
+    var hasTimestamp = (collection === "ci" || collection === "ep") && isObject(item) &&
+      typeof item.t === "number" && Number.isFinite(item.t);
+    var identity = hasEventId ? "id:" + String(item.id) :
+      hasTimestamp ? "time:" + String(item.t) :
+      "hash:" + hash(stable(item));
     var n = seen[identity] || 0;
     seen[identity] = n + 1;
     return identity + "#" + n;
@@ -82,15 +85,13 @@
         value.forEach(function (item) {
           var token = recordToken(key, item, seen);
           put([key, token], item, true);
-          // Совместимость с cloudBase, созданным старой версией,
-          // где даже события индексировались по хешу всего содержимого.
-          if (key === "ev") {
-            var legacyHash = hash(stable(item));
-            var legacyN = legacySeen[legacyHash] || 0;
-            legacySeen[legacyHash] = legacyN + 1;
-            leaves[pathKey([key, token])].legacyPath =
-              pathKey([key, "hash:" + legacyHash + "#" + legacyN]);
-          }
+          // Совместимость со старыми cloudBase, где все коллекции
+          // индексировались по хешу содержимого записи.
+          var legacyHash = hash(stable(item));
+          var legacyN = legacySeen[legacyHash] || 0;
+          legacySeen[legacyHash] = legacyN + 1;
+          leaves[pathKey([key, token])].legacyPath =
+            pathKey([key, "hash:" + legacyHash + "#" + legacyN]);
         });
       } else {
         walk(value, [key]);
@@ -152,7 +153,7 @@
       var hb = base[k] !== undefined ? base[k] : (!item.keyed && defaults[k] ? defaults[k].hash : undefined);
       // Если база создана до перехода событий на стабильный id, используем
       // старый хеш-путь только когда одна из сторон всё ещё совпадает с базой.
-      if (hb === undefined && item.keyed && item.path[0] === "ev") {
+      if (hb === undefined && item.keyed) {
         if (l && l.legacyPath && base[l.legacyPath] === l.hash) hb = l.hash;
         else if (r && r.legacyPath && base[r.legacyPath] === r.hash) hb = r.hash;
       }
