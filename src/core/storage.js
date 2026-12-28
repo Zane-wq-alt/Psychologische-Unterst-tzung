@@ -226,7 +226,6 @@
           verified.sourceKey !== key || verified.raw !== raw) {
         throw new Error("backup-verification-failed");
       }
-      pruneBackups(backupKey);
       return backupKey;
     }
 
@@ -284,6 +283,7 @@
         var written = storage.getItem(key);
         if (written !== serialized) throw new Error("write-verification-failed");
         validateState(JSON.parse(written));
+        if (backupKey) pruneBackups(backupKey);
         return { ok: true, backupKey: backupKey, error: null };
       } catch (error) {
         return {
@@ -542,6 +542,7 @@
           rollbackOk: rollbackRaw(raw)
         };
       }
+      if (currentBackup) pruneBackups(currentBackup);
       remember();
       return { ok: true, backupKey: currentBackup, raw: entry.raw };
     }

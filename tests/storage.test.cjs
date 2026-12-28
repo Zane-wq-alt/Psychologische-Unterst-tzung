@@ -532,10 +532,19 @@ test("default retention keeps ten ordinary restore points", () => {
 });
 
 
-test("replaceState aborts if another tab writes during backup creation", () => {
+test("aborted replacement keeps older restore points when pruning would otherwise run", () => {
   const raw = JSON.stringify({ ci: [{ d: "initial" }] });
-  const storage = memoryStorage({ opora_v2: raw });
-  const db = OporaStorage.create({ defaults, storage });
+  const oldBackupKey = "opora_v2_backup_1700000000000";
+  const oldBackup = JSON.stringify({
+    format: "opora-local-backup",
+    backupVersion: 1,
+    sourceKey: "opora_v2",
+    createdAt: "2023-11-14T22:13:20.000Z",
+    reason: "before-import",
+    raw
+  });
+  const storage = memoryStorage({ opora_v2: raw, [oldBackupKey]: oldBackup });
+  const db = OporaStorage.create({ defaults, storage, maxBackups: 1 });
   const loaded = db.load();
   const originalSet = storage.setItem;
   let injected = false;
@@ -552,6 +561,28 @@ test("replaceState aborts if another tab writes during backup creation", () => {
   assert.equal(result.error, "external-change");
   assert.deepEqual(JSON.parse(storage.getItem("opora_v2")).ci, [{ d: "concurrent write" }]);
   assert.ok(result.backupKey, "the pre-write snapshot remains available");
+  assert.equal(storage.getItem(oldBackupKey), oldBackup, "failed replacement must not prune prior restore points");
+});
+
+test("successful replacement prunes old ordinary restore points after commit", () => {
+  const raw = JSON.stringify({ ci: [{ d: "initial" }] });
+  const oldBackupKey = "opora_v2_backup_1700000000000";
+  const oldBackup = JSON.stringify({
+    format: "opora-local-backup",
+    backupVersion: 1,
+    sourceKey: "opora_v2",
+    createdAt: "2023-11-14T22:13:20.000Z",
+    reason: "before-import",
+    raw
+  });
+  const storage = memoryStorage({ opora_v2: raw, [oldBackupKey]: oldBackup });
+  const db = OporaStorage.create({ defaults, storage, maxBackups: 1 });
+  const loaded = db.load();
+  const result = db.replaceState({ ...loaded.state, ci: [{ d: "replacement" }] }, "before-import");
+
+  assert.equal(result.ok, true);
+  assert.equal(storage.getItem(oldBackupKey), null);
+  assert.equal(storage.getItem(result.backupKey) !== null, true);
 });
 
 test("restoreBackup allows an explicit restore and backs up the current other-tab data", () => {
