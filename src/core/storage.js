@@ -454,11 +454,6 @@
       var oldRaw;
       try { oldRaw = readCurrentRaw(); }
       catch (error) { return { ok: false, error: "read-failed", detail: error }; }
-      // Imports and selective replacements must honor the same multi-tab
-      // optimistic concurrency guard as regular saves.
-      if (knownRaw !== undefined && oldRaw !== knownRaw) {
-        return { ok: false, error: "external-change" };
-      }
       var result = writeWithBackup(normalized, reason || "replace-data", oldRaw);
       if (!result.ok) return result;
       remember();
