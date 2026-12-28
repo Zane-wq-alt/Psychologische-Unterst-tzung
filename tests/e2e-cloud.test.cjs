@@ -317,3 +317,41 @@ test("a local dirty passphrase rotation detects a concurrent remote rotation dur
   assert.equal(conflict.snapshot, null, "conflicting ciphertext must not be exposed");
   assert.equal(stale.e2e.state(), "locked", "the stale device must require re-verification");
 });
+
+
+test("an in-flight push does not mark a newer local passphrase rotation as synced", async () => {
+  const server = fakeServer();
+  const device = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await device.e2e.setup(PASS);
+  await device.push({ snapshot: secret, ifMatch: 0 });
+
+  const originalPush = server.transport.push;
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  let finishPush;
+  server.transport.push = async (payload) => {
+    announceStarted();
+    await new Promise((resolve) => { finishPush = resolve; });
+    return originalPush(payload);
+  };
+
+  const nextSnapshot = { ...secret, p: { name: "updated" } };
+  const inFlight = device.push({ snapshot: nextSnapshot, ifMatch: 1 });
+  await started;
+  await device.e2e.changePassphrase("rotated during push");
+  finishPush();
+
+  const pushed = await inFlight;
+  assert.equal(pushed.ok, true);
+  assert.deepEqual((await device.pull()).snapshot, nextSnapshot,
+    "the old server wrappers remain the expected base while the new wrappers stay pending");
+
+  server.transport.push = originalPush;
+  const rotationSync = await device.push({ snapshot: nextSnapshot, ifMatch: 2 });
+  assert.equal(rotationSync.ok, true);
+
+  const fresh = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await assert.rejects(fresh.e2e.unlock(PASS), { code: "e2e-wrong-key" });
+  await fresh.e2e.unlock("rotated during push");
+  assert.deepEqual((await fresh.pull()).snapshot, nextSnapshot);
+});
