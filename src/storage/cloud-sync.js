@@ -96,7 +96,7 @@
           return {
             ok: false,
             conflict: true,
-            error: "revision-conflict",
+            error: result.keyWrapsChanged ? "e2e-key-wraps-changed" : "revision-conflict",
             remoteRevision: result.revision == null ? null : result.revision,
             remoteSnapshot: result.snapshot || null
           };
