@@ -120,6 +120,12 @@ test("timestamp-keyed records remain compatible with legacy content-hash cloudBa
     assert.equal(takeRemote.state[collection].length, 1);
     assert.match(JSON.stringify(takeRemote.state[collection][0]), /Облачная правка/);
     assert.deepEqual(takeRemote.stats.conflicts, []);
+
+    const localDeleted = clone(start);
+    localDeleted[collection] = [];
+    const remoteChanged = OporaMerge.merge({ base: oldBase, local: localDeleted, remote: remoteEdit, defaults: D });
+    assert.equal(remoteChanged.state[collection].length, 1, "an edit must survive a deletion even with an old fingerprint");
+    assert.match(JSON.stringify(remoteChanged.state[collection][0]), /Облачная правка/);
   }
 });
 
@@ -139,6 +145,12 @@ test("events with the same stable id merge as one record and report concurrent e
   const editWins = run(base, local, deletedRemote);
   assert.deepEqual(editWins.state.ev, local.ev, "a real edit must survive deletion on the other device");
   assert.deepEqual(editWins.stats.conflicts.map((item) => item.kind), ["edit-vs-delete"]);
+
+  const deletedLocal = clone(start); deletedLocal.ev = [];
+  const remoteEdit = clone(start); remoteEdit.ev[0].n = "Облачная правка";
+  const remoteEditWins = run(base, deletedLocal, remoteEdit);
+  assert.deepEqual(remoteEditWins.state.ev, remoteEdit.ev, "a remote edit must survive local deletion");
+  assert.deepEqual(remoteEditWins.stats.conflicts.map((item) => item.kind), ["edit-vs-delete"]);
 });
 
 function legacyStable(value) {
