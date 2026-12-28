@@ -69,9 +69,9 @@ function withLocalStorage(storage, run) {
   });
   try { run(); }
   finally {
+    errors.clear();
     if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
     else delete globalThis.localStorage;
-    errors.clear();
   }
 }
 
