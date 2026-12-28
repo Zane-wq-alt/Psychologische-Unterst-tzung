@@ -25,6 +25,21 @@
       return "locked";
     }
 
+    // JSONB may reorder object keys, so compare only the defined wrap fields.
+    function wrapsFingerprint(value) {
+      if (!Array.isArray(value)) return "";
+      return JSON.stringify(value.map(function (item) {
+        return {
+          type: item && item.type,
+          kdf: item && item.kdf,
+          iter: item && item.iter,
+          salt: item && item.salt,
+          iv: item && item.iv,
+          wk: item && item.wk
+        };
+      }).sort(function (a, b) { return String(a.type).localeCompare(String(b.type)); }));
+    }
+
     // Что лежит в облаке: ничего / зашифрованный снимок. Открытый (нешифрованный) снимок отвергается.
     async function probe() {
       var remote = await inner.pull();
@@ -71,7 +86,15 @@
       var remote = await inner.pull();
       if (!remote || remote.revision === 0) return remote;
       if (!dek) throw fail("e2e-locked");
-      if (!wrapsDirty && crypto.isEnvelope(remote.snapshot)) wraps = remote.snapshot.wraps;
+      if (!wrapsDirty && crypto.isEnvelope(remote.snapshot)) {
+        if (wraps && wrapsFingerprint(wraps) !== wrapsFingerprint(remote.snapshot.wraps)) {
+          // A different device may have rotated the passphrase wrapper. Do not
+          // silently trust unverified key metadata or overwrite it on next push.
+          lock();
+          throw fail("e2e-key-wraps-changed");
+        }
+        wraps = remote.snapshot.wraps;
+      }
       return { revision: remote.revision, snapshot: await crypto.decryptSnapshot(dek, remote.snapshot, cryptoOptions) };
     }
 

@@ -116,6 +116,28 @@ test("transport: setup, sync through plain CloudSync, second device unlocks, ser
   assert.equal(second.ok, true);
 });
 
+test("a remote key-wrapper change locks an already-unlocked device until it re-verifies the new phrase", async () => {
+  const server = fakeServer();
+  const deviceA = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  const created = await deviceA.e2e.setup(PASS);
+  const syncA = CloudSync.create({ transport: deviceA });
+  syncA.enable(true);
+  assert.equal((await syncA.sync(secret, null)).ok, true);
+
+  const deviceB = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await deviceB.e2e.unlock(PASS);
+  const syncB = CloudSync.create({ transport: deviceB });
+  syncB.enable(true);
+  assert.equal((await deviceB.e2e.changePassphrase("a completely new phrase")).ok, true);
+  assert.equal((await syncB.sync(secret, 1)).ok, true);
+
+  await assert.rejects(deviceA.pull(), { code: "e2e-key-wraps-changed" });
+  assert.equal(deviceA.e2e.state(), "locked");
+  await deviceA.e2e.unlock("a completely new phrase");
+  assert.deepEqual((await deviceA.pull()).snapshot, secret);
+  assert.equal(created.recoveryKey.length > 0, true);
+});
+
 test("transport refuses plaintext remote data, setup over existing data, and push while locked", async () => {
   const server = fakeServer();
   server.row.revision = 3; server.row.payload = { ci: [{ note: "plain" }] };
