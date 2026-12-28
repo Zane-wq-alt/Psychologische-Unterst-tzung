@@ -130,7 +130,13 @@
       try {
         var refreshed = await request("/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh_token });
         return writeSession(refreshed).access_token;
-      } catch (error) { clearSession(); throw error; }
+      } catch (error) {
+        // A temporary network/server failure is not proof that the refresh token
+        // is invalid. Keep the session so the next explicit sync can retry.
+        // Supabase rejects invalid/expired refresh tokens with an auth HTTP error.
+        if (error && (error.status === 400 || error.status === 401)) clearSession();
+        throw error;
+      }
     }
 
     async function signOut() {
