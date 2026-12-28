@@ -202,3 +202,65 @@ test("privacy center reports blocked local storage and backup count accurately",
   assert.match(html, /Локальные резервные копии в этом браузере: 2/);
   assert.match(html, /Облачная синхронизация: выключена/);
 });
+
+
+test("cloud sync can be retried after a temporary offline read failure", async () => {
+  let online = false;
+  let pulls = 0;
+  let pushes = 0;
+  const sync = CloudSync.create({ transport: {
+    pull: async () => {
+      pulls++;
+      if (!online) throw new Error("offline");
+      return { revision: 0, snapshot: {} };
+    },
+    push: async () => { pushes++; return { ok: true, revision: 1 }; }
+  }});
+  sync.enable(true);
+
+  const first = await sync.sync({ ci: [{ d: "local" }] }, null);
+  assert.equal(first.ok, false);
+  assert.equal(first.error, "remote-read-failed");
+  assert.equal(sync.status().enabled, true);
+  assert.equal(pushes, 0);
+
+  online = true;
+  const retry = await sync.sync({ ci: [{ d: "local" }] }, null);
+  assert.equal(retry.ok, true);
+  assert.equal(retry.revision, 1);
+  assert.equal(pulls, 2);
+  assert.equal(pushes, 1);
+});
+
+test("a lost push response is recovered as a revision conflict, never a blind overwrite", async () => {
+  const row = { revision: 0, snapshot: {} };
+  let loseFirstResponse = true;
+  const sync = CloudSync.create({ transport: {
+    pull: async () => ({ revision: row.revision, snapshot: JSON.parse(JSON.stringify(row.snapshot)) }),
+    push: async ({ snapshot, ifMatch }) => {
+      if (ifMatch !== row.revision) {
+        return { ok: false, conflict: true, revision: row.revision, snapshot: row.snapshot };
+      }
+      row.revision++;
+      row.snapshot = JSON.parse(JSON.stringify(snapshot));
+      if (loseFirstResponse) {
+        loseFirstResponse = false;
+        throw new Error("connection lost after server commit");
+      }
+      return { ok: true, revision: row.revision };
+    }
+  }});
+  sync.enable(true);
+
+  const first = await sync.sync({ ci: [{ d: "local" }] }, null);
+  assert.equal(first.ok, false);
+  assert.equal(first.error, "remote-write-failed");
+  assert.equal(row.revision, 1);
+
+  const retry = await sync.sync({ ci: [{ d: "local" }] }, null);
+  assert.equal(retry.ok, false);
+  assert.equal(retry.error, "revision-conflict");
+  assert.equal(retry.remoteRevision, 1);
+  assert.deepEqual(retry.remoteSnapshot, { ci: [{ d: "local" }] });
+  assert.equal(row.revision, 1, "retry must not overwrite an already committed snapshot");
+});
