@@ -18,7 +18,11 @@ self.addEventListener("fetch", event => {
       return response;
     }).catch(() => {
       if (cached) return cached;
-      if (event.request.mode === "navigate") return caches.match("./index.html");
+      if (event.request.mode === "navigate") {
+        // Keep relative assets rooted at the app's registered scope, including
+        // deployments hosted below the domain root.
+        return Response.redirect(new URL("./", self.registration.scope), 302);
+      }
       return Response.error();
     });
     return cached || fresh;
