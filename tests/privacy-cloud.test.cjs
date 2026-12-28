@@ -124,14 +124,15 @@ test("cloud sync does not report success when backend omits its new revision", a
   assert.equal(result.error, "invalid-remote-response");
 });
 
-test("remote deletion requires enabled sync and explicit transport support", async () => {
+test("remote deletion is a separate explicit action and does not require sync enablement", async () => {
   let deleted = 0;
   const sync = CloudSync.create({ transport: { pull: async () => ({ revision: "v1" }), push: async () => ({ ok: true, revision: "v2" }), deleteRemote: async () => { deleted++; return { ok: true }; } } });
-  assert.equal((await sync.deleteRemote()).error, "sync-disabled");
-  assert.equal(deleted, 0);
-  sync.enable(true);
+  assert.equal(sync.status().enabled, false);
   assert.equal((await sync.deleteRemote()).ok, true);
   assert.equal(deleted, 1);
+
+  const unsupported = CloudSync.create({ transport: { pull: async () => ({ revision: 0 }), push: async () => ({ ok: true, revision: 1 }) } });
+  assert.equal((await unsupported.deleteRemote()).error, "remote-delete-not-supported");
 });
 
 test("first sync bootstraps an empty remote with the local snapshot after consent", async () => {
