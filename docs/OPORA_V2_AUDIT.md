@@ -116,3 +116,13 @@
 Старые пункты аудита выше являются историческими и отражают состояние на дату соответствующего раздела. На текущей ветке реализована двухфазная копирующая миграция из `opora_v2` в `opora_v2_data_v1` с проверяемой backup-копией, read-back сверкой, marker и сохранением legacy source; импорт включает preview/confirmation, восстановление валидирует backup, а fixtures покрывают legacy/full/partial и malformed cases.
 
 Последний подтверждённый CI: [45360837437](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/45360837437), коммит [`423acdf`](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/commit/423acdf776d9143dad46266b484069fff6b098e8): syntax check passed, 117 unit tests passed, 9 Chromium browser tests passed, 0 failures. Не проверялись живой профиль, ручной Android/iOS, реальный Supabase с двумя аккаунтами. Не выполнять тестовую миграцию на пользовательских данных.
+
+
+## Повторный аудит — 2026-12-28
+
+- Текущая ветка: `opora-v2-development`, head `fd69d5f626f1c4fb9a4622f69a92f57360b4e748`; `main` не изменена (`31e10713d86e361b0e3215f380b38c958aac49fb`).
+- Защитные компоненты E2E, выборочного удаления и трёхстороннего merge находятся в активном runtime и связаны с действиями интерфейса (`src/features/70-actions.js`).
+- Тесты `e2e-cloud.test.cjs`, `selective-delete.test.cjs`, `merge.test.cjs` покрывают ключевые сценарии, включая восстановление, безопасную очистку копий, конфликты и сходимость. CI run [45495988936](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/45495988936) завершился успешно.
+- Supabase конфигурация заполнена; commit `fd69d5f` сообщает о применении SQL-миграций и отдельной тестовой публикации. Не считать реальную синхронизацию проверенной до отдельного теста RLS/Auth двумя независимыми аккаунтами и двух устройств.
+- Не проверялись живой профиль, ручной Android/iOS, реальное восстановление с backend и полный цикл удаления remote. Никакие пользовательские данные не читались и не менялись.
+- E2E для облачного снимка не шифрует локальные `localStorage` backup или скачанный JSON export. Это отдельное ограничение, которое следует явно показывать пользователю.
