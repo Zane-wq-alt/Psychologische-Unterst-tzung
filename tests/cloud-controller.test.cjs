@@ -67,3 +67,34 @@ test("deleting remote data requires sign-in but remains available while sync is 
   assert.equal(signedIn.status().signedIn, true);
   assert.equal(signedIn.status().enabled, false);
 });
+ 
+test("lost authentication locks E2E keys and disables sync after a failed network request", async () => {
+  let session = { user: { email: "person@example.com" } };
+  let keyState = "unlocked";
+  const auth = {
+    getSession: () => session,
+    signOut: async () => { session = null; return { ok: true }; },
+    getAccessToken: async () => "token"
+  };
+  const transport = {
+    configured: () => true,
+    pull: async () => { session = null; const error = new Error("session expired"); error.code = "supabase-auth-required"; throw error; },
+    push: async () => ({ ok: true, revision: 1 }),
+    deleteRemote: async () => ({ ok: true }),
+    e2e: {
+      state: () => keyState,
+      lock: () => { keyState = "locked"; return { ok: true }; }
+    }
+  };
+  const controller = Controller.create({ config: {}, auth, transport });
+  assert.equal(controller.enable(true).ok, true);
+  assert.equal(controller.status().e2e, "unlocked");
+
+  const result = await controller.sync({ ci: [] }, null);
+  assert.equal(result.error, "auth-required");
+  const status = controller.status();
+  assert.equal(status.signedIn, false);
+  assert.equal(status.enabled, false);
+  assert.equal(status.e2e, "locked");
+  assert.equal(status.pendingRemote, false);
+});
