@@ -78,8 +78,19 @@
       var value = state[key];
       if (KEYED.indexOf(key) !== -1 && Array.isArray(value)) {
         var seen = Object.create(null);
+        var legacySeen = Object.create(null);
         value.forEach(function (item) {
-          put([key, recordToken(key, item, seen)], item, true);
+          var token = recordToken(key, item, seen);
+          put([key, token], item, true);
+          // Совместимость с cloudBase, созданным старой версией,
+          // где даже события индексировались по хешу всего содержимого.
+          if (key === "ev") {
+            var legacyHash = hash(stable(item));
+            var legacyN = legacySeen[legacyHash] || 0;
+            legacySeen[legacyHash] = legacyN + 1;
+            leaves[pathKey([key, token])].legacyPath =
+              pathKey([key, "hash:" + legacyHash + "#" + legacyN]);
+          }
         });
       } else {
         walk(value, [key]);
@@ -138,6 +149,12 @@
       var hl = l ? l.hash : undefined, hr = r ? r.hash : undefined;
       var item = l || r;
       var hb = base[k] !== undefined ? base[k] : (!item.keyed && defaults[k] ? defaults[k].hash : undefined);
+      // Если база создана до перехода событий на стабильный id, используем
+      // старый хеш-путь только когда одна из сторон всё ещё совпадает с базой.
+      if (hb === undefined && item.keyed && item.path[0] === "ev") {
+        if (l && l.legacyPath && base[l.legacyPath] === l.hash) hb = l.hash;
+        else if (r && r.legacyPath && base[r.legacyPath] === r.hash) hb = r.hash;
+      }
       if (hl === hr) return;
 
       var takeRemote;
