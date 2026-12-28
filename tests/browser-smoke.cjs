@@ -78,6 +78,12 @@ test("PWA installs its service worker and the app shell reloads from cache offli
   t.after(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: "allow" });
   const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  const failedRequests = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  page.on("requestfailed", (request) => failedRequests.push({ url: request.url(), error: request.failure()?.errorText }));
   await page.goto(origin, { waitUntil: "networkidle" });
   await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 15000 }).catch(async () => {
     await page.reload({ waitUntil: "networkidle" });
@@ -85,7 +91,11 @@ test("PWA installs its service worker and the app shell reloads from cache offli
   });
   await context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator("#v").waitFor();
+  await page.locator("#v").waitFor({ timeout: 8000 }).catch(() => {});
+  assert.equal(await page.locator("#v").isVisible(), true,
+    "offline reload must render the app shell; page errors: " + JSON.stringify(pageErrors) +
+    "; console errors: " + JSON.stringify(consoleErrors) +
+    "; failed requests: " + JSON.stringify(failedRequests));
   assert.match(await page.locator("h1").innerText(), /Опора/);
 
   await page.goto(origin + "/offline-deep-link/", { waitUntil: "domcontentloaded" });
