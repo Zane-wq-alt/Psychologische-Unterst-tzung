@@ -71,6 +71,24 @@ test("an edit on one device and a new record on the other both survive; the old 
   assert.deepEqual(result.state.ci.map((x) => x.note || x.mood), ["edited", 1]);
 });
 
+test("events with the same stable id merge as one record and report concurrent edits", () => {
+  const start = empty();
+  start.ev.push({ id: "e1", d: "2026-11-17", n: "Исходное", c: 1 });
+  const base = OporaMerge.fingerprint(start);
+
+  const local = clone(start); local.ev[0].n = "Локальная правка";
+  const remote = clone(start); remote.ev[0].n = "Облачная правка";
+  const conflict = run(base, local, remote);
+  assert.equal(conflict.state.ev.length, 1, "same event id must not become two events");
+  assert.equal(conflict.state.ev[0].n, "Локальная правка", "local wins the explicit both-edited conflict");
+  assert.deepEqual(conflict.stats.conflicts.map((item) => item.kind), ["both-edited"]);
+
+  const deletedRemote = clone(start); deletedRemote.ev = [];
+  const editWins = run(base, local, deletedRemote);
+  assert.deepEqual(editWins.state.ev, local.ev, "a real edit must survive deletion on the other device");
+  assert.deepEqual(editWins.stats.conflicts.map((item) => item.kind), ["edit-vs-delete"]);
+});
+
 test("identical duplicate records are counted, not collapsed", () => {
   const start = empty(); start.cp = ["фраза", "фраза"];
   const base = OporaMerge.fingerprint(start);
