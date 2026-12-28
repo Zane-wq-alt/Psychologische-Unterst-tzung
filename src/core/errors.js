@@ -34,7 +34,7 @@
     try {
       var parsed = JSON.parse(store.getItem(LOG_KEY) || "[]");
       return Array.isArray(parsed) ? parsed : [];
-    } catch (_) { return []; }
+    } catch (_) { return null; }
   }
 
   function list() {
