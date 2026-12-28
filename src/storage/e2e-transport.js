@@ -18,6 +18,7 @@
     var wraps = null;
     var wrapsDirty = false; // новая обёртка ключа ещё не отправлена в облако
     var wrapsBaseFingerprint = null; // облачная версия обёрток до локальной смены фразы
+    var wrapsGeneration = 0; // меняется при смене обёрток или блокировке
 
     function fail(code) { var error = new Error(code); error.code = code; return error; }
 
@@ -79,10 +80,11 @@
       wrapsBaseFingerprint = wrapsFingerprint(wraps);
       wraps = await crypto.rewrapPassphrase(dek, wraps, newPassphrase, cryptoOptions);
       wrapsDirty = true;
+      wrapsGeneration += 1;
       return { ok: true, needsSync: true };
     }
 
-    function lock() { dek = null; wraps = null; wrapsDirty = false; wrapsBaseFingerprint = null; return { ok: true }; }
+    function lock() { wrapsGeneration += 1; dek = null; wraps = null; wrapsDirty = false; wrapsBaseFingerprint = null; return { ok: true }; }
 
     async function pull() {
       var remote = await inner.pull();
@@ -102,11 +104,15 @@
 
     async function push(payload) {
       if (!dek || !wraps) throw fail("e2e-locked");
-      var envelope = await crypto.encryptSnapshot(dek, wraps, payload.snapshot);
+      // Keep the exact key wrappers used for this envelope. A passphrase change
+      // may complete while encryption or the network request is still in flight.
+      var pushGeneration = wrapsGeneration;
+      var pushWraps = wraps;
+      var envelope = await crypto.encryptSnapshot(dek, pushWraps, payload.snapshot);
       var result = await inner.push({ snapshot: envelope, ifMatch: payload.ifMatch });
-      if (result && result.ok === true) {
+      if (result && result.ok === true && pushGeneration === wrapsGeneration && dek && wraps) {
         wrapsDirty = false;
-        wrapsBaseFingerprint = wrapsFingerprint(wraps);
+        wrapsBaseFingerprint = wrapsFingerprint(pushWraps);
       }
       if (result && result.snapshot) {
         // A concurrent passphrase rotation can happen after pull() but before this
