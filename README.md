@@ -19,7 +19,7 @@
 
 ## Архитектура и документация
 
-Runtime разделён на упорядоченные classic scripts, но переход на изолированные ES modules ещё не завершён. См. `docs/ARCHITECTURE.md`, `docs/OPORA_V2_AUDIT.md`, `docs/OPORA_V2_STATUS.md`, `docs/CLOUD_SYNC_BACKEND.md` и `tests/README.md`.
+Runtime подключается как упорядоченные classic-script файлы и разделён на classic scripts, но переход на изолированные ES modules ещё не завершён. См. `docs/ARCHITECTURE.md`, `docs/OPORA_V2_AUDIT.md`, `docs/OPORA_V2_STATUS.md`, `docs/CLOUD_SYNC_BACKEND.md` и `tests/README.md`.
 
 ## Проверки
 
