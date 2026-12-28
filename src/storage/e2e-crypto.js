@@ -123,13 +123,25 @@
 
   function validateWraps(wraps, options) {
     var minIterations = options && options.minIterations !== undefined ? options.minIterations : MIN_ITERATIONS;
-    if (!Array.isArray(wraps) || wraps.length < 1 || wraps.length > 4) throw fail("e2e-malformed");
+    if (!Array.isArray(wraps) || wraps.length !== 2) throw fail("e2e-malformed");
+    var counts = { passphrase: 0, recovery: 0 };
     wraps.forEach(function (wrap) {
       if (!wrap || (wrap.type !== "passphrase" && wrap.type !== "recovery") ||
           typeof wrap.salt !== "string" || typeof wrap.iv !== "string" || typeof wrap.wk !== "string") throw fail("e2e-malformed");
+      counts[wrap.type] += 1;
+      var expectedKdf = wrap.type === "passphrase" ? "PBKDF2-SHA256" : "HKDF-SHA256";
+      if (wrap.kdf !== expectedKdf) throw fail("e2e-malformed");
       if (wrap.type === "passphrase" &&
           (!Number.isInteger(wrap.iter) || wrap.iter < minIterations || wrap.iter > MAX_ITERATIONS)) throw fail("e2e-kdf-out-of-range");
+      try {
+        if (fromBase64(wrap.salt).length !== 16 || fromBase64(wrap.iv).length !== 12 ||
+            fromBase64(wrap.wk).length !== 40) throw fail("e2e-malformed");
+      } catch (error) {
+        if (error && error.code === "e2e-malformed") throw error;
+        throw fail("e2e-malformed");
+      }
     });
+    if (counts.passphrase !== 1 || counts.recovery !== 1) throw fail("e2e-malformed");
   }
 
   function serializeWrap(type, salt, wrapped, iterations) {
@@ -144,9 +156,9 @@
   async function createVault(passphrase, options) {
     options = options || {};
     var iterations = options.iterations || DEFAULT_ITERATIONS;
-    if (iterations < (options.minIterations !== undefined ? options.minIterations : MIN_ITERATIONS) || iterations > MAX_ITERATIONS) {
-      throw fail("e2e-kdf-out-of-range");
-    }
+    if (!Number.isInteger(iterations) ||
+        iterations < (options.minIterations !== undefined ? options.minIterations : MIN_ITERATIONS) ||
+        iterations > MAX_ITERATIONS) throw fail("e2e-kdf-out-of-range");
     var text = checkNewPassphrase(passphrase);
     var dek = await subtle().subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
 
@@ -184,6 +196,10 @@
   async function rewrapPassphrase(dek, wraps, newPassphrase, options) {
     options = options || {};
     var iterations = options.iterations || DEFAULT_ITERATIONS;
+    validateWraps(wraps, options);
+    if (!Number.isInteger(iterations) ||
+        iterations < (options.minIterations !== undefined ? options.minIterations : MIN_ITERATIONS) ||
+        iterations > MAX_ITERATIONS) throw fail("e2e-kdf-out-of-range");
     var text = checkNewPassphrase(newPassphrase);
     var salt = random(16);
     var wrapped = await wrapDek(dek, await passphraseKek(text, salt, iterations, ["wrapKey", "unwrapKey"]), "passphrase");

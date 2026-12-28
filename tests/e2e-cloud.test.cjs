@@ -251,3 +251,27 @@ test("production default is encrypted: controller without an injected transport 
   assert.equal(controller.enable(true).error, "e2e-locked");
   delete global.OporaSupabaseTransport; delete global.OporaSupabaseAuth;
 });
+
+test("E2E envelope rejects missing, duplicate, malformed and mismatched key wrappers", async () => {
+  const vault = await Crypto.createVault(PASS, FAST);
+  const envelope = await Crypto.encryptSnapshot(vault.dek, vault.wraps, secret);
+  const expectMalformed = (wraps) => assert.throws(() => Crypto.checkEnvelope({ ...envelope, wraps }), { code: "e2e-malformed" });
+
+  expectMalformed([envelope.wraps[0]]);
+  expectMalformed([envelope.wraps[0], { ...envelope.wraps[0] }]);
+  expectMalformed(envelope.wraps.map((wrap) => ({ ...wrap, kdf: "unknown" })));
+  expectMalformed(envelope.wraps.map((wrap) => ({ ...wrap, salt: "not-base64!" })));
+  expectMalformed(envelope.wraps.map((wrap) => ({ ...wrap, iv: "AA==" })));
+  expectMalformed(envelope.wraps.map((wrap) => ({ ...wrap, wk: "AA==" })));
+  const duplicateRecovery = envelope.wraps.map((wrap) => ({ ...wrap, type: "recovery", kdf: "HKDF-SHA256" }));
+  expectMalformed(duplicateRecovery);
+});
+
+test("E2E KDF iteration counts must be integers and stay in the supported range", async () => {
+  await assert.rejects(Crypto.createVault(PASS, { iterations: 100000.5 }), { code: "e2e-kdf-out-of-range" });
+  const vault = await Crypto.createVault(PASS, FAST);
+  await assert.rejects(Crypto.rewrapPassphrase(vault.dek, vault.wraps, "a different long phrase", { iterations: 99999 }),
+    { code: "e2e-kdf-out-of-range" });
+  await assert.rejects(Crypto.rewrapPassphrase(vault.dek, vault.wraps, "a different long phrase", { iterations: 100000.5 }),
+    { code: "e2e-kdf-out-of-range" });
+});
