@@ -71,6 +71,50 @@ test("an edit on one device and a new record on the other both survive; the old 
   assert.deepEqual(result.state.ci.map((x) => x.note || x.mood), ["edited", 1]);
 });
 
+
+test("check-ins and episodes use their existing timestamps to merge edits as one record", () => {
+  for (const collection of ["ci", "ep"]) {
+    const start = empty();
+    start[collection].push(collection === "ci"
+      ? { t: 1700000000000, d: "2026-11-17", mood: 2, n: "Исходное" }
+      : { t: 1700000000001, d: "2026-11-17", ty: "Тревога", tr: "Шум", sg: "Исходное" });
+    const base = OporaMerge.fingerprint(start);
+    const local = clone(start);
+    const remote = clone(start);
+    if (collection === "ci") {
+      local[collection][0].n = "Локальная правка";
+      remote[collection][0].n = "Облачная правка";
+    } else {
+      local[collection][0].sg = "Локальная правка";
+      remote[collection][0].sg = "Облачная правка";
+    }
+    const result = run(base, local, remote);
+    assert.equal(result.state[collection].length, 1, collection + " must not duplicate the edited record");
+    assert.equal(result.stats.conflicts.length, 1);
+    assert.equal(result.stats.conflicts[0].kind, "both-edited");
+    assert.match(JSON.stringify(result.state[collection][0]), /Локальная правка/);
+  }
+});
+
+test("timestamp-keyed records remain compatible with legacy content-hash cloudBase", () => {
+  for (const collection of ["ci", "ep"]) {
+    const start = empty();
+    start[collection].push(collection === "ci"
+      ? { t: 1700000000000, d: "2026-11-17", mood: 2, n: "Исходное" }
+      : { t: 1700000000001, d: "2026-11-17", ty: "Тревога", tr: "Шум", sg: "Исходное" });
+    const record = start[collection][0];
+    const oldHash = legacyHash(legacyStable(record));
+    const oldBase = { [JSON.stringify([collection, "hash:" + oldHash + "#0"])]: oldHash };
+    const local = clone(start);
+    if (collection === "ci") local[collection][0].n = "Локальная правка";
+    else local[collection][0].sg = "Локальная правка";
+    const result = OporaMerge.merge({ base: oldBase, local, remote: clone(start), defaults: D });
+    assert.equal(result.state[collection].length, 1);
+    assert.match(JSON.stringify(result.state[collection][0]), /Локальная правка/);
+    assert.deepEqual(result.stats.conflicts, []);
+  }
+});
+
 test("events with the same stable id merge as one record and report concurrent edits", () => {
   const start = empty();
   start.ev.push({ id: "e1", d: "2026-11-17", n: "Исходное", c: 1 });
