@@ -157,6 +157,25 @@ test("transport refuses plaintext remote data, setup over existing data, and pus
   assert.equal(d1.e2e.state(), "locked");
 });
 
+test("a passphrase rotation racing with compare-and-swap locks the stale device", async () => {
+  const vault = await Crypto.createVault(PASS, FAST);
+  const oldEnvelope = await Crypto.encryptSnapshot(vault.dek, vault.wraps, secret);
+  const nextWraps = await Crypto.rewrapPassphrase(vault.dek, vault.wraps, "rotated passphrase", FAST);
+  const newEnvelope = await Crypto.encryptSnapshot(vault.dek, nextWraps, secret);
+  const inner = {
+    configured: () => true,
+    pull: async () => ({ revision: 1, snapshot: oldEnvelope }),
+    push: async () => ({ ok: false, conflict: true, revision: 2, snapshot: newEnvelope })
+  };
+  const device = E2ETransport.create({ transport: inner, cryptoOptions: FAST });
+  await device.e2e.unlock(PASS);
+  const result = await device.push({ snapshot: secret, ifMatch: 1 });
+  assert.equal(result.conflict, true);
+  assert.equal(result.keyWrapsChanged, true);
+  assert.equal(result.snapshot, null);
+  assert.equal(device.e2e.state(), "locked");
+});
+
 test("conflict response from a foreign key reports no content instead of failing", async () => {
   const server = fakeServer();
   const other = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
