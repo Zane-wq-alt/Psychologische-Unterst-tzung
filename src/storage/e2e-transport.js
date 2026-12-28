@@ -17,6 +17,7 @@
     var dek = null;
     var wraps = null;
     var wrapsDirty = false; // новая обёртка ключа ещё не отправлена в облако
+    var wrapsBaseFingerprint = null; // облачная версия обёрток до локальной смены фразы
 
     function fail(code) { var error = new Error(code); error.code = code; return error; }
 
@@ -75,25 +76,26 @@
 
     async function changePassphrase(newPassphrase) {
       if (!dek || !wraps) throw fail("e2e-locked");
+      wrapsBaseFingerprint = wrapsFingerprint(wraps);
       wraps = await crypto.rewrapPassphrase(dek, wraps, newPassphrase, cryptoOptions);
       wrapsDirty = true;
       return { ok: true, needsSync: true };
     }
 
-    function lock() { dek = null; wraps = null; wrapsDirty = false; return { ok: true }; }
+    function lock() { dek = null; wraps = null; wrapsDirty = false; wrapsBaseFingerprint = null; return { ok: true }; }
 
     async function pull() {
       var remote = await inner.pull();
       if (!remote || remote.revision === 0) return remote;
       if (!dek) throw fail("e2e-locked");
-      if (!wrapsDirty && crypto.isEnvelope(remote.snapshot)) {
-        if (wraps && wrapsFingerprint(wraps) !== wrapsFingerprint(remote.snapshot.wraps)) {
-          // A different device may have rotated the passphrase wrapper. Do not
-          // silently trust unverified key metadata or overwrite it on next push.
+      if (crypto.isEnvelope(remote.snapshot)) {
+        var remoteWrapsFingerprint = wrapsFingerprint(remote.snapshot.wraps);
+        var expectedFingerprint = wrapsDirty ? wrapsBaseFingerprint : wrapsFingerprint(wraps);
+        if (expectedFingerprint && expectedFingerprint !== remoteWrapsFingerprint) {
           lock();
           throw fail("e2e-key-wraps-changed");
         }
-        wraps = remote.snapshot.wraps;
+        if (!wrapsDirty) wraps = remote.snapshot.wraps;
       }
       return { revision: remote.revision, snapshot: await crypto.decryptSnapshot(dek, remote.snapshot, cryptoOptions) };
     }
@@ -102,12 +104,16 @@
       if (!dek || !wraps) throw fail("e2e-locked");
       var envelope = await crypto.encryptSnapshot(dek, wraps, payload.snapshot);
       var result = await inner.push({ snapshot: envelope, ifMatch: payload.ifMatch });
-      if (result && result.ok === true) wrapsDirty = false;
+      if (result && result.ok === true) {
+        wrapsDirty = false;
+        wrapsBaseFingerprint = wrapsFingerprint(wraps);
+      }
       if (result && result.snapshot) {
         // A concurrent passphrase rotation can happen after pull() but before this
         // compare-and-swap push. Never keep using stale wrappers from that race.
-        if (!wrapsDirty && crypto.isEnvelope(result.snapshot) &&
-            wraps && wrapsFingerprint(wraps) !== wrapsFingerprint(result.snapshot.wraps)) {
+        var expectedFingerprint = wrapsDirty ? wrapsBaseFingerprint : wrapsFingerprint(wraps);
+        if (crypto.isEnvelope(result.snapshot) && expectedFingerprint &&
+            expectedFingerprint !== wrapsFingerprint(result.snapshot.wraps)) {
           lock();
           result.snapshot = null;
           result.keyWrapsChanged = true;
