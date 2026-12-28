@@ -139,6 +139,7 @@
             '<details><summary>Забыли фразу? Использовать ключ восстановления</summary>' +
             '<label for="cloud-recovery">Ключ восстановления</label><input id="cloud-recovery" type="text" autocomplete="off" placeholder="XXXX-XXXX-…">' +
             '<button type="button" data-a="cloudrecover">Разблокировать ключом</button></details>';
+          html += '<p class="mut">Удаление облачной копии доступно и без разблокировки ключа.</p><button type="button" data-a="clouddelete">Удалить облачную копию</button>';
         } else if (state.recoveryKeyPending) {
           html += '<div class="card z zy"><b>Ключ восстановления</b><p>Запишите его и храните отдельно от устройства. Он показывается один раз. Без фразы и без этого ключа облачные данные восстановить невозможно: ни приложение, ни провайдер этого сделать не смогут.</p>' +
             '<p><code id="cloud-recovery-key">' + esc(recoveryKeyOnce()) + '</code></p>' +

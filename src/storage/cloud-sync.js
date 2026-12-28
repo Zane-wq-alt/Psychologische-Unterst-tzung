@@ -115,7 +115,9 @@
     }
 
     async function deleteRemote() {
-      if (!enabled) return { ok: false, error: "sync-disabled" };
+      // Deletion is a separate, explicit privacy action. It must remain available
+      // while sync is disabled or E2E is locked; the controller enforces sign-in.
+      if (!configured()) return { ok: false, error: "backend-not-configured" };
       if (!transport || typeof transport.deleteRemote !== "function") {
         return { ok: false, error: "remote-delete-not-supported" };
       }

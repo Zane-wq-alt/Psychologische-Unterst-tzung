@@ -51,18 +51,19 @@ test("cloud controller exposes a remote conflict for explicit restore, never sil
   assert.match(controller.render(), /Восстановить удалённую копию поверх локальной/);
 });
 
-test("deleting remote data requires enabled sync and does not sign out", async () => {
+test("deleting remote data requires sign-in but remains available while sync is disabled", async () => {
   let deletes = 0;
-  const auth = fakeAuth(true);
   const transport = {
     configured: () => true, pull: async () => ({ revision: 0, snapshot: {} }),
     push: async () => ({ ok: true, revision: 1 }),
     deleteRemote: async () => { deletes++; return { ok: true }; }
   };
-  const controller = Controller.create({ config: {}, auth, transport });
-  assert.equal((await controller.deleteRemote()).error, "sync-disabled");
-  controller.enable(true);
-  assert.equal((await controller.deleteRemote()).ok, true);
+  const signedOut = Controller.create({ config: {}, auth: fakeAuth(false), transport });
+  assert.equal((await signedOut.deleteRemote()).error, "auth-required");
+  const signedIn = Controller.create({ config: {}, auth: fakeAuth(true), transport });
+  assert.equal(signedIn.status().enabled, false);
+  assert.equal((await signedIn.deleteRemote()).ok, true);
   assert.equal(deletes, 1);
-  assert.equal(controller.status().signedIn, true);
+  assert.equal(signedIn.status().signedIn, true);
+  assert.equal(signedIn.status().enabled, false);
 });
