@@ -38,6 +38,20 @@ test("all local scripts and styles referenced by index.html are precached", () =
 });
 
 
+test("every service worker precache entry points to an existing local file", () => {
+  const sw = read("sw.js");
+  const filesMatch = sw.match(/const FILES = (\\[[\\s\\S]*?\\]);/);
+  assert.ok(filesMatch, "Service Worker FILES list must be present");
+  const files = JSON.parse(filesMatch[1]);
+  assert.ok(files.length > 0, "precache must not be empty");
+
+  for (const asset of files) {
+    assert.match(asset, /^\\.\\//, "precache paths must be relative to the app root: " + asset);
+    const relative = asset.replace(/^\\.\\//, "") || "index.html";
+    assert.ok(fs.existsSync(path.join(root, relative)), "Precached asset exists: " + asset);
+  }
+});
+
 test("active runtime contains no Claude, generative-AI SDKs, or model API endpoints", () => {
   const html = read("index.html");
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]);

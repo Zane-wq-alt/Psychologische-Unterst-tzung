@@ -87,6 +87,11 @@ test("PWA installs its service worker and the app shell reloads from cache offli
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("#v").waitFor();
   assert.match(await page.locator("h1").innerText(), /Опора/);
+
+  await page.goto(origin + "/offline-deep-link/", { waitUntil: "domcontentloaded" });
+  await page.locator("#v").waitFor();
+  assert.match(await page.locator("h1").innerText(), /Опора/,
+    "an uncached internal navigation must fall back to the cached app shell offline");
   await context.close();
 });
 
