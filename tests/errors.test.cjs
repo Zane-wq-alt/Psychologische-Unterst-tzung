@@ -126,3 +126,38 @@ test("unavailable or failing local storage never breaks error reporting", () => 
     assert.equal(errors.count(), 0);
   });
 });
+
+
+test("install registers global error handlers once and ignores resource-load failures", () => {
+  const handlers = new Map();
+  const target = {
+    addEventListener(name, callback) {
+      handlers.set(name, (handlers.get(name) || []).concat(callback));
+    }
+  };
+  errors.clear();
+  errors.install(target);
+  errors.install(target);
+  assert.equal(handlers.get("error").length, 1);
+  assert.equal(handlers.get("unhandledrejection").length, 1);
+
+  handlers.get("error")[0]({
+    target: { tagName: "SCRIPT" },
+    message: "resource failed"
+  });
+  assert.equal(errors.count(), 0);
+
+  handlers.get("error")[0]({
+    message: "application failed",
+    filename: "https://example.test/src/app.js",
+    lineno: 42,
+    error: new Error("application-failure")
+  });
+  assert.equal(errors.count(), 1);
+  assert.match(errors.list()[0].context, /window\.error app\.js:42/);
+
+  handlers.get("unhandledrejection")[0]({ reason: new Error("rejection-failure") });
+  assert.equal(errors.count(), 2);
+  assert.equal(errors.list()[1].message, "rejection-failure");
+  errors.clear();
+});
