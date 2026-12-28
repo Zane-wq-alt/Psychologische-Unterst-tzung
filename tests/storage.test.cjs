@@ -543,9 +543,10 @@ test("aborted replacement keeps older restore points when pruning would otherwis
     reason: "before-import",
     raw
   });
-  const storage = memoryStorage({ opora_v2: raw, [oldBackupKey]: oldBackup });
+  const storage = memoryStorage({ opora_v2: raw });
   const db = OporaStorage.create({ defaults, storage, maxBackups: 1 });
   const loaded = db.load();
+  storage.setItem(oldBackupKey, oldBackup);
   const originalSet = storage.setItem;
   let injected = false;
   storage.setItem = function (key, value) {
