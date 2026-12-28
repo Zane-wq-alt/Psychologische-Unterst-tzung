@@ -104,8 +104,16 @@
       var result = await inner.push({ snapshot: envelope, ifMatch: payload.ifMatch });
       if (result && result.ok === true) wrapsDirty = false;
       if (result && result.snapshot) {
-        // При конфликте сервер возвращает чужую запись: расшифровываем её своим ключом.
-        // Если расшифровать нельзя (другой ключ), конфликт сообщается без содержимого.
+        // A concurrent passphrase rotation can happen after pull() but before this
+        // compare-and-swap push. Never keep using stale wrappers from that race.
+        if (!wrapsDirty && crypto.isEnvelope(result.snapshot) &&
+            wraps && wrapsFingerprint(wraps) !== wrapsFingerprint(result.snapshot.wraps)) {
+          lock();
+          result.snapshot = null;
+          result.keyWrapsChanged = true;
+          return result;
+        }
+        // A conflict from a different vault must not expose or overwrite its data.
         try { result.snapshot = await crypto.decryptSnapshot(dek, result.snapshot, cryptoOptions); }
         catch (_) { result.snapshot = null; }
       }
