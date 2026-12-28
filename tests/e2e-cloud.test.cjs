@@ -355,3 +355,38 @@ test("an in-flight push does not mark a newer local passphrase rotation as synce
   await fresh.e2e.unlock("rotated during push");
   assert.deepEqual((await fresh.pull()).snapshot, nextSnapshot);
 });
+
+
+test("an ambiguous network failure after a committed push becomes an explicit conflict on retry", async () => {
+  const row = { revision: 0, snapshot: null };
+  let pushes = 0;
+  const transport = {
+    configured: () => true,
+    pull: async () => ({ revision: row.revision, snapshot: row.revision ? row.snapshot : {} }),
+    push: async ({ snapshot, ifMatch }) => {
+      pushes += 1;
+      if (ifMatch !== row.revision) {
+        return { ok: false, conflict: true, revision: row.revision, snapshot: row.snapshot };
+      }
+      row.revision += 1;
+      row.snapshot = JSON.parse(JSON.stringify(snapshot));
+      if (pushes === 1) throw new Error("response lost after server commit");
+      return { ok: true, revision: row.revision };
+    }
+  };
+  const sync = CloudSync.create({ transport });
+  sync.enable(true);
+  const local = { notes: ["preserve this record"] };
+
+  const uncertain = await sync.sync(local, null);
+  assert.equal(uncertain.ok, false);
+  assert.equal(uncertain.error, "remote-write-failed");
+  assert.equal(sync.status().lastRevision, null);
+
+  const retry = await sync.sync(local, null);
+  assert.equal(retry.ok, false);
+  assert.equal(retry.conflict, true);
+  assert.equal(retry.error, "revision-conflict");
+  assert.deepEqual(retry.remoteSnapshot, local);
+  assert.equal(pushes, 1, "retry must not overwrite an uncertain remote commit");
+});
