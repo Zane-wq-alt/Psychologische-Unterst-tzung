@@ -83,7 +83,7 @@ test("PWA installs its service worker and the app shell reloads from cache offli
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, { timeout: 15000 });
   });
-  await page.route("**/*", (route) => route.abort());
+  await context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("#v").waitFor();
   assert.match(await page.locator("h1").innerText(), /Опора/);
