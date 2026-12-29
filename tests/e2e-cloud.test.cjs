@@ -390,3 +390,32 @@ test("an ambiguous network failure after a committed push becomes an explicit co
   assert.deepEqual(retry.remoteSnapshot, local);
   assert.equal(pushes, 1, "retry must not overwrite an uncertain remote commit");
 });
+
+
+test("locking while encryption is in flight prevents the prepared snapshot from being sent", async () => {
+  const server = fakeServer();
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  let finishEncryption;
+  const crypto = {
+    ...Crypto,
+    encryptSnapshot: async (...args) => {
+      announceStarted();
+      await new Promise((resolve) => { finishEncryption = resolve; });
+      return Crypto.encryptSnapshot(...args);
+    }
+  };
+  const device = E2ETransport.create({ transport: server.transport, crypto, cryptoOptions: FAST });
+  await device.e2e.setup(PASS);
+
+  const pending = device.push({ snapshot: secret, ifMatch: 0 });
+  await started;
+  device.e2e.lock();
+  finishEncryption();
+
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "e2e-state-changed");
+  assert.equal(server.seen.length, 0, "no encrypted payload is sent after the vault is locked");
+  assert.equal(server.row.revision, 0);
+});
