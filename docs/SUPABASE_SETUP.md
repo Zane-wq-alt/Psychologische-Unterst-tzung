@@ -71,20 +71,38 @@ select
     where coalesce(
       payload->>'format' = 'opora-e2e'
       and payload->>'v' = '1'
-      and payload ? 'ct'
-      and payload ? 'wraps',
+      and payload->>'alg' = 'AES-256-GCM'
+      and jsonb_typeof(payload->'iv') = 'string'
+      and (payload->>'iv') ~ '^[A-Za-z0-9+/]{16}$'
+      and jsonb_typeof(payload->'ct') = 'string'
+      and length(payload->>'ct') between 1 and 8388608
+      and (payload->>'ct') ~ '^[A-Za-z0-9+/]+={0,2}$'
+      and case
+        when jsonb_typeof(payload->'wraps') = 'array'
+          then jsonb_array_length(payload->'wraps') = 2
+        else false
+      end,
       false
     )
-  ) as e2e_format_snapshots,
+  ) as e2e_envelope_shape_snapshots,
   count(*) filter (
     where not coalesce(
       payload->>'format' = 'opora-e2e'
       and payload->>'v' = '1'
-      and payload ? 'ct'
-      and payload ? 'wraps',
+      and payload->>'alg' = 'AES-256-GCM'
+      and jsonb_typeof(payload->'iv') = 'string'
+      and (payload->>'iv') ~ '^[A-Za-z0-9+/]{16}$'
+      and jsonb_typeof(payload->'ct') = 'string'
+      and length(payload->>'ct') between 1 and 8388608
+      and (payload->>'ct') ~ '^[A-Za-z0-9+/]+={0,2}$'
+      and case
+        when jsonb_typeof(payload->'wraps') = 'array'
+          then jsonb_array_length(payload->'wraps') = 2
+        else false
+      end,
       false
     )
-  ) as snapshots_not_matching_e2e_format
+  ) as snapshots_not_matching_e2e_envelope_shape
 from public.opora_snapshots;
 ```
 
