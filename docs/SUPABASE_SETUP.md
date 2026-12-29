@@ -62,17 +62,21 @@
 select
   count(*) as total_snapshots,
   count(*) filter (
-    where payload->>'format' = 'opora-e2e'
-      and payload->>'v' = '1'
-      and payload ? 'ct'
-      and payload ? 'wraps'
-  ) as e2e_format_snapshots,
-  count(*) filter (
-    where not (
+    where coalesce(
       payload->>'format' = 'opora-e2e'
       and payload->>'v' = '1'
       and payload ? 'ct'
-      and payload ? 'wraps'
+      and payload ? 'wraps',
+      false
+    )
+  ) as e2e_format_snapshots,
+  count(*) filter (
+    where not coalesce(
+      payload->>'format' = 'opora-e2e'
+      and payload->>'v' = '1'
+      and payload ? 'ct'
+      and payload ? 'wraps',
+      false
     )
   ) as snapshots_not_matching_e2e_format
 from public.opora_snapshots;
