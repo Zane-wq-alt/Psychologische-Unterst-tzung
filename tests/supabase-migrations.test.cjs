@@ -10,6 +10,7 @@ const base = fs.readFileSync(path.join(root, "supabase/migrations/202611170001_o
 const e2e = fs.readFileSync(path.join(root, "supabase/migrations/202611170002_e2e_only.sql"), "utf8");
 const serialized = fs.readFileSync(path.join(root, "supabase/migrations/202612290001_serialize_cloud_writes.sql"), "utf8");
 const strictE2E = fs.readFileSync(path.join(root, "supabase/migrations/202612290002_strict_e2e_constraint.sql"), "utf8");
+const envelopeShape = fs.readFileSync(path.join(root, "supabase/migrations/202612290003_validate_e2e_envelope_shape.sql"), "utf8");
 
 test("cloud snapshot table is owner-scoped and protected by RLS", () => {
   assert.match(base, /user_id\s+uuid\s+primary key\s+references auth\.users\(id\) on delete cascade/i);
@@ -43,6 +44,16 @@ test("strict E2E constraint rejects NULL predicates instead of accepting them", 
   assert.match(strictE2E, /check\s*\([\s\S]*?coalesce/i);
   assert.match(strictE2E, /not valid/i);
   assert.match(strictE2E, /drop constraint if exists opora_snapshots_e2e_only/i);
+});
+
+
+test("database constraint validates the complete top-level E2E envelope shape", () => {
+  assert.match(envelopeShape, /payload->>'alg'\s*=\s*'AES-256-GCM'/i);
+  assert.match(envelopeShape, /jsonb_typeof\(payload->'iv'\)\s*=\s*'string'/i);
+  assert.match(envelopeShape, /jsonb_typeof\(payload->'ct'\)\s*=\s*'string'/i);
+  assert.match(envelopeShape, /length\(payload->>'ct'\)\s+between\s+1\s+and\s+8388608/i);
+  assert.match(envelopeShape, /jsonb_array_length\(payload->'wraps'\)\s*=\s*2/i);
+  assert.match(envelopeShape, /not valid/i);
 });
 
 test("cloud push and delete serialize per user even when the snapshot row is absent", () => {
