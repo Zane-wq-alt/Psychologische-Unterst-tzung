@@ -198,3 +198,14 @@
 - GitHub Actions run 52506594664 завершился success: JavaScript syntax check пройден; 172/172 unit tests; 10/10 Chromium browser smoke tests.
 - Run: https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52506594664
 - Проверка выполнялась в GitHub Actions на Ubuntu с Node.js 22 и headless Chromium. Она не заменяет ручную проверку Android/iOS и реальную проверку Supabase.
+
+
+## Актуализация — 2026-12-29 (проверка HEAD)
+
+- Текущий HEAD ветки `opora-v2-development`: `f4297eb847ebc5bba3b2dfe0acdbeaaec2a0f6f9`. Сравнение с `main`: 225 коммитов ahead, 0 behind; `main` не изменялась.
+- Для этого HEAD найден GitHub Actions run [52506801845](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52506801845), push, completed/success. Логи подтверждают syntax check, 172/172 unit tests и 10/10 Chromium browser smoke tests; все шаги job завершились успешно.
+- `src/storage/supabase-config.js` содержит URL проекта и публичный publishable key. Это исправляет старые упоминания пустой конфигурации, но не подтверждает доступность backend, применённые миграции, RLS/Auth или синхронизацию между пользователями/устройствами.
+- В репозитории есть три миграции; последняя сериализует push/delete общим advisory transaction lock. Тест `tests/supabase-migrations.test.cjs` статически проверяет SQL-текст, а не запускает миграции на реальном Supabase/PostgreSQL.
+- Browser smoke suite проверяет локальный запуск, импорт, PWA cache/offline, сетевые границы согласия, stale tab, локальные ошибки, выборочное удаление, WebCrypto и mock-синхронизацию. Это headless Chromium на GitHub Actions, не ручная проверка Android/iOS.
+- Блокирующие sign-off пункты: проверить миграции на целевом Supabase; RLS двумя тестовыми аккаунтами; magic-link и refresh; sync/merge/delete на двух устройствах; конкурентные push/delete на реальном backend; ручной Android/iOS/PWA цикл. Использовать только синтетические тестовые данные.
+- Ограничения, не блокирующие локальный режим: JSON export и local backups не зашифрованы отдельным паролем; runtime использует упорядоченные classic scripts, переход на изолированные ES modules не завершён.
