@@ -301,6 +301,7 @@ async function prepareBackupImport(txt){
  if(!password){toast("Введите пароль для зашифрованной копии","err");return}
  try{
   var plain=await OporaLocalCrypto.decryptText(txt,password);
+  if($("import-pass"))$("import-pass").value="";
   previewJSON(plain,true);
  }catch(error){
   pendingImportText=null;
