@@ -31,15 +31,39 @@
     var freshRecoveryKey = null;
     var sync = options.sync || OporaCloudSync.create({ transport: transport, revision: options.revision });
     var pending = null;
+    var activeAccountKey = null;
+    var accountGeneration = 0;
+
+    function accountKey(session) {
+      if (!session) return null;
+      var user = session.user || {};
+      var identity = user.id || user.email || null;
+      return identity == null ? null : String(identity).toLowerCase();
+    }
 
     function invalidateIfSignedOut() {
       var session = auth.getSession();
       if (!session) {
+        if (activeAccountKey !== null) accountGeneration += 1;
+        activeAccountKey = null;
         sync.disable();
         if (e2e) e2e.lock();
         freshRecoveryKey = null;
         pending = null;
+        return null;
       }
+      var nextAccountKey = accountKey(session);
+      if (nextAccountKey !== null && activeAccountKey !== null && nextAccountKey !== activeAccountKey) {
+        // Never carry an unlocked vault, consent, or pending snapshot across accounts.
+        accountGeneration += 1;
+        sync.disable();
+        if (e2e) e2e.lock();
+        freshRecoveryKey = null;
+        pending = null;
+        activeAccountKey = nextAccountKey;
+        return null;
+      }
+      if (activeAccountKey === null && nextAccountKey !== null) activeAccountKey = nextAccountKey;
       return session;
     }
 
@@ -68,12 +92,13 @@
     async function guarded(action) {
       if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
       if (!e2e) return { ok: false, error: "e2e-not-available" };
+      var operationAccountGeneration = accountGeneration;
       try {
         var result = await action();
-        if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+        if (operationAccountGeneration !== accountGeneration || !invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
         return result;
       } catch (error) {
-        if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+        if (operationAccountGeneration !== accountGeneration || !invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
         return { ok: false, error: (error && error.code) || "e2e-failed" };
       }
     }
@@ -107,8 +132,11 @@
 
     async function syncNow(snapshot, revision) {
       if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+      var operationAccountGeneration = accountGeneration;
       var result = await sync.sync(snapshot, revision);
-      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+      if (operationAccountGeneration !== accountGeneration || !invalidateIfSignedOut()) {
+        return { ok: false, error: "auth-required" };
+      }
       if (result.remoteSnapshot && result.remoteRevision !== undefined) {
         pending = { snapshot: result.remoteSnapshot, revision: result.remoteRevision };
       } else if (result.error === "remote-available" && result.remoteSnapshot) {
@@ -124,8 +152,11 @@
 
     async function deleteRemote() {
       if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+      var operationAccountGeneration = accountGeneration;
       var result = await sync.deleteRemote();
-      if (!invalidateIfSignedOut()) return { ok: false, error: "auth-required" };
+      if (operationAccountGeneration !== accountGeneration || !invalidateIfSignedOut()) {
+        return { ok: false, error: "auth-required" };
+      }
       if (result.ok) pending = null;
       return result;
     }
