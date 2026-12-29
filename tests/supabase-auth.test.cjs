@@ -15,6 +15,9 @@ function memoryStore() {
 function response(status, value) {
   return { ok: status >= 200 && status < 300, status, text: async () => value == null ? "" : JSON.stringify(value) };
 }
+function jwt(claims) {
+  return "header." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".signature";
+}
 
 test("Supabase auth remains inert without public project configuration", async () => {
   let calls = 0;
@@ -99,15 +102,48 @@ test("Supabase confirmation URL fragment is accepted and sensitive tokens are re
     fetch: async () => { throw new Error("fragment callback must not require another token exchange"); }
   });
   const result = await auth.handleCallback(
-    { search: "", pathname: "/index.html", hash: "#access_token=fragment-access&refresh_token=fragment-refresh&expires_in=3600&type=magiclink" },
+    { search: "", pathname: "/index.html", hash: "#access_token=" + encodeURIComponent(jwt({ sub: "fragment-user", email: "fragment@example.com" })) + "&refresh_token=fragment-refresh&expires_in=3600&type=magiclink" },
     { replaceState: (_state, _title, url) => { cleaned = url; } }
   );
   assert.equal(result.ok, true);
-  assert.equal(auth.getSession().access_token, "fragment-access");
+  assert.equal(auth.getSession().user.id, "fragment-user");
+  assert.equal(auth.getSession().user.email, "fragment@example.com");
   assert.equal(cleaned, "/index.html");
   assert.doesNotMatch(cleaned, /access_token|refresh_token/);
 });
 
+
+
+test("legacy fragment sessions recover the stable user ID from a stored JWT", () => {
+  const storage = memoryStore();
+  storage.setItem("opora_supabase_session_v1", JSON.stringify({
+    access_token: jwt({ sub: "legacy-user", email: "legacy@example.com" }),
+    refresh_token: "legacy-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: null
+  }));
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async () => { throw new Error("stored session should not make a request"); }
+  });
+  assert.equal(auth.getSession().user.id, "legacy-user");
+  assert.equal(auth.getSession().user.email, "legacy@example.com");
+});
+
+test("fragment callback rejects a token without a stable user subject", async () => {
+  const storage = memoryStore();
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async () => { throw new Error("fragment callback must not make a request"); }
+  });
+  const result = await auth.handleCallback(
+    { search: "", pathname: "/", hash: "#access_token=" + encodeURIComponent(jwt({ role: "authenticated" })) + "&refresh_token=r&expires_in=3600&type=magiclink" },
+    null
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "callback-session-failed");
+  assert.equal(auth.getSession(), null);
+});
 
 test("new-account signup confirmation callback is accepted", async () => {
   const auth = Auth.create({
