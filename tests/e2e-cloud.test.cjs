@@ -562,5 +562,5 @@ test("revoking sync consent during an in-flight push does not mark uncertain dat
   assert.equal(sync.status().lastRevision, null, "uncertain completion is not committed locally");
   sync.enable(true);
   const retry = await sync.sync({ notes: ["local"] }, null);
-  assert.equal(retry.error, "remote-available", "retry surfaces the remote copy instead of overwriting it");
+  assert.equal(retry.error, "revision-conflict", "retry surfaces the uncertain remote commit instead of overwriting it");
 });
