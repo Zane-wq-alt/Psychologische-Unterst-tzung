@@ -58,7 +58,7 @@ test("a lost deleteRemote response keeps E2E keys unlocked and a retry converges
   assert.equal(controller.pendingRemote(), null);
 });
 
-test("after a lost deleteRemote response an empty remote is exposed as an explicit conflict, never applied silently", async () => {
+test("after a lost deleteRemote response an empty remote is reported as remote-empty and never merged, restored or overwritten", async () => {
   const state = { key: "unlocked", locks: 0 };
   let pushes = 0;
   const transport = {
@@ -74,7 +74,8 @@ test("after a lost deleteRemote response an empty remote is exposed as an explic
   assert.equal(controller.enable(true).ok, true);
 
   const result = await controller.sync({ ci: ["local entry"] }, 3);
-  assert.equal(result.error, "revision-conflict");
+  assert.equal(result.error, "remote-empty");
+  assert.equal(result.remoteSnapshot, undefined, "an empty snapshot must not reach the merge/restore flow");
   assert.equal(pushes, 0, "local data must not be pushed over an unknown remote state");
-  assert.deepEqual(controller.pendingRemote(), { snapshot: {}, revision: 0 });
+  assert.equal(controller.pendingRemote(), null);
 });

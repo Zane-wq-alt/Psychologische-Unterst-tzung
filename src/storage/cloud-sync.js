@@ -90,6 +90,11 @@
           lastRevision = 0;
           return { ok: true, unchanged: true, revision: 0 };
         }
+      } else if (localRevision !== 0 && remoteRevision === 0 && Object.keys(remoteSnapshot).length === 0) {
+        // The cloud copy is gone (deleted here with a lost response, or from another device).
+        // Never merge or restore an empty snapshot and never silently re-upload local data:
+        // the caller must reset its revision through an explicit user action.
+        return { ok: false, error: "remote-empty", localRevision: localRevision, remoteRevision: 0 };
       } else if (remoteRevision !== localRevision) {
         return {
           ok: false, conflict: true, error: "revision-conflict",
