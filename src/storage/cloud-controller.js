@@ -165,7 +165,13 @@
       if (operationAccountGeneration !== accountGeneration || !invalidateIfSignedOut()) {
         return { ok: false, error: "auth-required" };
       }
-      if (result.ok) pending = null;
+      if (result.ok) {
+        pending = null;
+        // The remote vault no longer exists; discard in-memory key material so
+        // the next explicit setup starts a fresh vault instead of stale state.
+        if (e2e) e2e.lock();
+        freshRecoveryKey = null;
+      }
       return result;
     }
 
