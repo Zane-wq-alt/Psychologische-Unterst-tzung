@@ -64,5 +64,5 @@ test("privacy panel uses safe defaults for malformed optional inputs", () => {
 
 test("privacy panel clearly warns that JSON export is not separately encrypted", () => {
   const html = Privacy.render();
-  assert.match(html, /Экспорт создаёт обычный JSON-файл без отдельного шифрования/);
+  assert.match(html, /Обычный JSON и CSV остаются незашифрованными/);
 });
