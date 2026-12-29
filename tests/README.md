@@ -74,4 +74,4 @@ GitHub Actions workflow: `.github/workflows/opora-storage-tests.yml`.
 - `local-crypto.test.cjs`: AES-256-GCM export/import, PBKDF2-SHA-256 (600 000 итераций), случайные salt/IV, отсутствие открытого текста в envelope, отказ при неверном пароле, подмене ciphertext, неверной версии и коротком пароле.
 - Зашифрованный файл расшифровывается до обычного JSON preview; замена данных всё равно требует отдельного подтверждения и резервирования текущего состояния.
 - Важно: это шифрует скачиваемый резервный файл. Автоматические точки восстановления в `localStorage`, обычный JSON и CSV по-прежнему не зашифрованы.
-- Последний CI на HEAD `bc29db47d490e220b569ae56fa97b0288296ea3f`: 180/180 unit tests и 10/10 Chromium smoke tests; run [52511108155](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52511108155).
+- Последний CI на HEAD `855db8b7f6b04f859b76e3ea4636873d9ea30ac0`: 180/180 unit tests и 10/10 Chromium smoke tests; run [52511463466](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52511463466).

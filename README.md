@@ -25,7 +25,7 @@ Runtime подключается как упорядоченные classic-scrip
 
 - Unit tests: `npm test`.
 - Chromium smoke tests: `npm run test:browser` после установки Playwright и Chromium.
-- Последний подтверждённый CI на HEAD `bc29db47d490e220b569ae56fa97b0288296ea3f`: [run #236 / 52511108155](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52511108155), success. По логам: syntax check, 180/180 unit tests и 10/10 Chromium browser smoke tests; все шаги workflow завершились успешно.
+- Последний подтверждённый CI на HEAD `855db8b7f6b04f859b76e3ea4636873d9ea30ac0`: [run #238 / 52511463466](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52511463466), success. По логам: syntax check, 180/180 unit tests и 10/10 Chromium browser smoke tests; все шаги workflow завершились успешно.
 - CI использует фикстуры, mock transport и временный headless Chromium-профиль. Он не подтверждает миграцию на живом профиле, ручную проверку Android/iOS или реальную синхронизацию Supabase двумя аккаунтами.
 
 ## Текущая ветка
