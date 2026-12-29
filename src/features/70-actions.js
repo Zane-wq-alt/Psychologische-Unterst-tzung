@@ -131,6 +131,12 @@ function cloudMergeText(st){var t="Данные слиты с облачной �
 ACT.cloudsync=async function(){
  var v0=VER,snapshot=cloudSnap(),result=await CLOUD.sync(snapshot,S.cloudRevision==null?null:S.cloudRevision);
  if(result.ok){S.cloudRevision=result.revision;S.cloudBase=OporaMerge.fingerprint(snapshot);sv();go("rep",1);toast(result.unchanged?"Удалённая и локальная копии пусты":"Синхронизация завершена","ok");return}
+ if(result.error==="remote-empty"){
+  if(!window.confirm("Облачная копия пуста: вероятно, она была удалена. Загрузить данные этого устройства в облако заново? Они будут зашифрованы на устройстве. Если отказаться, ничего не изменится.")){go("rep",1);toast("Синхронизация остановлена: облачная копия пуста. Локальные данные не изменены.","ok");return}
+  var again=await CLOUD.sync(snapshot,null);
+  if(again.ok){S.cloudRevision=again.revision;S.cloudBase=OporaMerge.fingerprint(snapshot);sv();go("rep",1);toast("Облачная копия создана заново","ok");return}
+  go("rep",1);toast("Не удалось загрузить данные в облако: "+again.error,"err");return;
+ }
  var merged=null,stats={added:0,removed:0,updated:0,conflicts:[]};
  for(var attempt=0;attempt<3&&(result.error==="revision-conflict"||result.error==="remote-available")&&result.remoteSnapshot;attempt++){
   var remote=STORAGE.previewImport(JSON.stringify(result.remoteSnapshot));
