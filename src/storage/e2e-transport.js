@@ -125,6 +125,11 @@
       var pushGeneration = wrapsGeneration;
       var pushWraps = wraps;
       var envelope = await crypto.encryptSnapshot(dek, pushWraps, payload.snapshot);
+      // Locking or rotating the passphrase during encryption invalidates this
+      // prepared envelope. Do not start a network write with stale key state.
+      if (pushGeneration !== wrapsGeneration || !dek || !wraps) {
+        return { ok: false, error: "e2e-state-changed" };
+      }
       var result = await inner.push({ snapshot: envelope, ifMatch: payload.ifMatch });
       if (result && result.ok === true && pushGeneration === wrapsGeneration && dek && wraps) {
         wrapsDirty = false;
