@@ -17,6 +17,60 @@ function fakeAuth(signedIn) {
   };
 }
 
+
+test("fragment callback account switch locks the previous vault and revokes its consent", async () => {
+  const Auth = require("../src/storage/supabase-auth.js");
+  const storage = (() => {
+    const data = new Map();
+    return {
+      getItem: (key) => data.has(key) ? data.get(key) : null,
+      setItem: (key, value) => data.set(key, String(value)),
+      removeItem: (key) => data.delete(key)
+    };
+  })();
+  const jwt = (claims) => "header." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".signature";
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async () => { throw new Error("fragment callback must not make a request"); }
+  });
+  const callback = (id, email) => auth.handleCallback({
+    search: "", pathname: "/",
+    hash: "#access_token=" + encodeURIComponent(jwt({ sub: id, email })) +
+      "&refresh_token=refresh-" + id + "&expires_in=3600&type=magiclink"
+  }, null);
+
+  await callback("account-a", "a@example.com");
+  let keyState = "unlocked";
+  let locks = 0;
+  const transport = {
+    configured: () => true,
+    pull: async () => ({ revision: 0, snapshot: {} }),
+    push: async () => ({ ok: true, revision: 1 }),
+    deleteRemote: async () => ({ ok: true }),
+    e2e: {
+      state: () => keyState,
+      lock: () => { keyState = "locked"; locks++; return { ok: true }; }
+    }
+  };
+  const controller = Controller.create({ config: {}, auth, transport });
+  assert.equal(controller.status().signedIn, true);
+  assert.equal(controller.enable(true).ok, true);
+  assert.equal(controller.status().enabled, true);
+
+  await callback("account-b", "b@example.com");
+  const switched = controller.status();
+  assert.equal(switched.signedIn, false);
+  assert.equal(switched.enabled, false);
+  assert.equal(switched.e2e, "locked");
+  assert.equal(locks, 1);
+
+  const fresh = controller.status();
+  assert.equal(fresh.signedIn, true);
+  assert.equal(fresh.email, "b@example.com");
+  assert.equal(fresh.enabled, false);
+  assert.equal(fresh.e2e, "locked");
+});
+
 test("cloud controller stays disabled and unconfigured without backend settings", () => {
   const controller = Controller.create({ config: {}, auth: fakeAuth(false), transport: { configured: () => false, pull: async () => ({}), push: async () => ({}) } });
   assert.deepEqual(controller.status(), {
