@@ -44,7 +44,9 @@
 
     // Что лежит в облаке: ничего / зашифрованный снимок. Открытый (нешифрованный) снимок отвергается.
     async function probe() {
+      var probeGeneration = wrapsGeneration;
       var remote = await inner.pull();
+      if (probeGeneration !== wrapsGeneration) throw fail("e2e-state-changed");
       if (!remote || remote.revision === 0 || remote.revision === undefined) {
         if (dek) {
           lock();
@@ -69,25 +71,38 @@
     }
 
     async function setup(passphrase) {
+      var operationGeneration = wrapsGeneration;
       var found = await probe();
+      if (operationGeneration !== wrapsGeneration) throw fail("e2e-state-changed");
       if (found.exists) throw fail("e2e-already-initialized");
       var vault = await crypto.createVault(passphrase, cryptoOptions);
+      if (operationGeneration !== wrapsGeneration) throw fail("e2e-state-changed");
       dek = vault.dek;
       wraps = vault.wraps;
       return { recoveryKey: vault.recoveryKey };
     }
 
     async function unlock(passphrase) {
+      var operationGeneration = wrapsGeneration;
       var found = await probe();
+      if (operationGeneration !== wrapsGeneration) throw fail("e2e-state-changed");
       if (!found.exists) throw fail("e2e-not-initialized");
-      dek = await crypto.unlockWithPassphrase(wraps, passphrase, cryptoOptions);
+      var targetWraps = wraps;
+      var nextDek = await crypto.unlockWithPassphrase(targetWraps, passphrase, cryptoOptions);
+      if (operationGeneration !== wrapsGeneration || wraps !== targetWraps) throw fail("e2e-state-changed");
+      dek = nextDek;
       return { ok: true };
     }
 
     async function unlockWithRecovery(recoveryKey) {
+      var operationGeneration = wrapsGeneration;
       var found = await probe();
+      if (operationGeneration !== wrapsGeneration) throw fail("e2e-state-changed");
       if (!found.exists) throw fail("e2e-not-initialized");
-      dek = await crypto.unlockWithRecovery(wraps, recoveryKey, cryptoOptions);
+      var targetWraps = wraps;
+      var nextDek = await crypto.unlockWithRecovery(targetWraps, recoveryKey, cryptoOptions);
+      if (operationGeneration !== wrapsGeneration || wraps !== targetWraps) throw fail("e2e-state-changed");
+      dek = nextDek;
       return { ok: true };
     }
 
@@ -112,9 +127,12 @@
     function lock() { wrapsGeneration += 1; dek = null; wraps = null; wrapsDirty = false; wrapsBaseFingerprint = null; return { ok: true }; }
 
     async function pull() {
+      var pullGeneration = wrapsGeneration;
+      var pullDek = dek;
       var remote = await inner.pull();
+      if (pullGeneration !== wrapsGeneration || pullDek !== dek) throw fail("e2e-state-changed");
       if (!remote || remote.revision === 0) return remote;
-      if (!dek) throw fail("e2e-locked");
+      if (!pullDek) throw fail("e2e-locked");
       if (crypto.isEnvelope(remote.snapshot)) {
         var remoteWrapsFingerprint = wrapsFingerprint(remote.snapshot.wraps);
         var expectedFingerprint = wrapsDirty ? wrapsBaseFingerprint : wrapsFingerprint(wraps);
@@ -124,7 +142,9 @@
         }
         if (!wrapsDirty) wraps = remote.snapshot.wraps;
       }
-      return { revision: remote.revision, snapshot: await crypto.decryptSnapshot(dek, remote.snapshot, cryptoOptions) };
+      var snapshot = await crypto.decryptSnapshot(pullDek, remote.snapshot, cryptoOptions);
+      if (pullGeneration !== wrapsGeneration || pullDek !== dek) throw fail("e2e-state-changed");
+      return { revision: remote.revision, snapshot: snapshot };
     }
 
     async function push(payload) {
