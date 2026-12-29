@@ -9,6 +9,7 @@ const root = path.join(__dirname, "..");
 const base = fs.readFileSync(path.join(root, "supabase/migrations/202611170001_opora_snapshots.sql"), "utf8");
 const e2e = fs.readFileSync(path.join(root, "supabase/migrations/202611170002_e2e_only.sql"), "utf8");
 const serialized = fs.readFileSync(path.join(root, "supabase/migrations/202612290001_serialize_cloud_writes.sql"), "utf8");
+const strictE2E = fs.readFileSync(path.join(root, "supabase/migrations/202612290002_strict_e2e_constraint.sql"), "utf8");
 
 test("cloud snapshot table is owner-scoped and protected by RLS", () => {
   assert.match(base, /user_id\s+uuid\s+primary key\s+references auth\.users\(id\) on delete cascade/i);
@@ -35,6 +36,14 @@ test("server-side schema accepts only versioned encrypted E2E envelopes", () => 
   assert.match(e2e, /not valid/i);
 });
 
+
+
+test("strict E2E constraint rejects NULL predicates instead of accepting them", () => {
+  assert.match(strictE2E, /coalesce\s*\([\s\S]*?false\s*\)/i);
+  assert.match(strictE2E, /check\s*\([\s\S]*?coalesce/i);
+  assert.match(strictE2E, /not valid/i);
+  assert.match(strictE2E, /drop constraint if exists opora_snapshots_e2e_only/i);
+});
 
 test("cloud push and delete serialize per user even when the snapshot row is absent", () => {
   const lock = "perform pg_advisory_xact_lock(hashtextextended(v_user::text, 0));";
