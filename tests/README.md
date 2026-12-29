@@ -67,3 +67,11 @@ GitHub Actions workflow: `.github/workflows/opora-storage-tests.yml`.
 ## Актуальная граница backend-тестов — 2026-12-28
 
 Публичная конфигурация Supabase заполнена в текущей ветке, но `npm test` и Chromium smoke tests не являются интеграционным тестом реального проекта. До production sign-off отдельно нужны два независимых тестовых пользователя и проверка owner-only RLS, magic-link, CAS-конфликтов, E2E восстановления и удаления remote-копии. Не использовать реальные дневники/профили в тестах. Последний CI для `fd69d5f`: [45495988936](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/45495988936), success.
+
+
+## Парольная защита локальных резервных файлов
+
+- `local-crypto.test.cjs`: AES-256-GCM export/import, PBKDF2-SHA-256 (600 000 итераций), случайные salt/IV, отсутствие открытого текста в envelope, отказ при неверном пароле, подмене ciphertext, неверной версии и коротком пароле.
+- Зашифрованный файл расшифровывается до обычного JSON preview; замена данных всё равно требует отдельного подтверждения и резервирования текущего состояния.
+- Важно: это шифрует скачиваемый резервный файл. Автоматические точки восстановления в `localStorage`, обычный JSON и CSV по-прежнему не зашифрованы.
+- Последний CI на HEAD `bc29db47d490e220b569ae56fa97b0288296ea3f`: 180/180 unit tests и 10/10 Chromium smoke tests; run [52511108155](https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52511108155).
