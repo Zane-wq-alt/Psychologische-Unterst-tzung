@@ -15,6 +15,7 @@
     var transport = options.transport || null;
     var enabled = false;
     var enableGeneration = 0;
+    var activePushes = [];
     var lastRevision = options.revision == null ? null : options.revision;
 
     function configured() {
@@ -94,10 +95,19 @@
       }
 
       try {
-        var result = await transport.push({
-          snapshot: localSnapshot,
-          ifMatch: remoteRevision
+        // Register the write synchronously before yielding. A concurrent delete first
+        // disables new writes, then waits for every already-started write to settle.
+        var pushPromise = Promise.resolve().then(function () {
+          return transport.push({ snapshot: localSnapshot, ifMatch: remoteRevision });
         });
+        activePushes.push(pushPromise);
+        var result;
+        try {
+          result = await pushPromise;
+        } finally {
+          var pushIndex = activePushes.indexOf(pushPromise);
+          if (pushIndex !== -1) activePushes.splice(pushIndex, 1);
+        }
         if (operationGeneration !== enableGeneration || !enabled) return { ok: false, error: "sync-disabled" };
         if (result && result.conflict === true) {
           return {
@@ -123,17 +133,23 @@
     }
 
     async function deleteRemote() {
-      // Deletion is a separate, explicit privacy action. It must remain available
-      // while sync is disabled or E2E is locked; the controller enforces sign-in.
+      // Deletion is a privacy boundary: invalidate reads that have not reached push,
+      // prevent new pushes, and let already-started writes finish before deleting.
       if (!configured()) return { ok: false, error: "backend-not-configured" };
       if (!transport || typeof transport.deleteRemote !== "function") {
         return { ok: false, error: "remote-delete-not-supported" };
       }
+      disable();
       try {
+        var writes = activePushes.slice();
+        await Promise.all(writes.map(function (pendingWrite) {
+          return pendingWrite.catch(function () { return null; });
+        }));
         var result = await transport.deleteRemote();
         if (!result || result.ok !== true) {
           return { ok: false, error: "remote-delete-rejected" };
         }
+        lastRevision = null;
         return { ok: true };
       } catch (error) {
         return { ok: false, error: "remote-delete-failed", detail: error };
