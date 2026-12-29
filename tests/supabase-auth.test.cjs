@@ -182,3 +182,43 @@ test("an explicit invalid-refresh-token response clears the expired session", as
   assert.equal(auth.getSession(), null);
   assert.equal(storage.getItem("opora_supabase_session_v1"), null);
 });
+
+
+test("concurrent expired-session requests share one refresh-token rotation", async () => {
+  const storage = memoryStore();
+  let refreshCalls = 0;
+  let announceRefresh;
+  const refreshStarted = new Promise((resolve) => { announceRefresh = resolve; });
+  let finishRefresh;
+  const refreshGate = new Promise((resolve) => { finishRefresh = resolve; });
+  const auth = Auth.create({
+    url: "https://example.supabase.co", anonKey: "public-key", storage,
+    fetch: async (url) => {
+      if (url.endsWith("/auth/v1/verify")) return response(200, {
+        access_token: "initial-access", refresh_token: "single-use-refresh", expires_in: 3600,
+        user: { id: "u1", email: "person@example.com" }
+      });
+      if (url.includes("grant_type=refresh_token")) {
+        refreshCalls++;
+        announceRefresh();
+        await refreshGate;
+        return response(200, {
+          access_token: "rotated-access", refresh_token: "rotated-refresh", expires_in: 3600,
+          user: { id: "u1", email: "person@example.com" }
+        });
+      }
+      throw new Error("unexpected request");
+    }
+  });
+  await auth.handleCallback({ search: "?token_hash=one-time&type=email", pathname: "/", hash: "" }, null);
+  const expired = JSON.parse(storage.getItem("opora_supabase_session_v1"));
+  expired.expires_at = 1;
+  storage.setItem("opora_supabase_session_v1", JSON.stringify(expired));
+  const first = auth.getAccessToken();
+  await refreshStarted;
+  const second = auth.getAccessToken();
+  finishRefresh();
+  assert.deepEqual(await Promise.all([first, second]), ["rotated-access", "rotated-access"]);
+  assert.equal(refreshCalls, 1);
+  assert.equal(auth.getSession().refresh_token, "rotated-refresh");
+});
