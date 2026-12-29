@@ -264,3 +264,66 @@ test("a lost push response is recovered as a revision conflict, never a blind ov
   assert.deepEqual(retry.remoteSnapshot, { ci: [{ d: "local" }] });
   assert.equal(row.revision, 1, "retry must not overwrite an already committed snapshot");
 });
+
+
+test("remote deletion invalidates a sync still waiting for its remote read", async () => {
+  let finishPull;
+  let announcePull;
+  const pullStarted = new Promise((resolve) => { announcePull = resolve; });
+  let pushes = 0;
+  let deletes = 0;
+  const sync = CloudSync.create({ transport: {
+    pull: async () => {
+      announcePull();
+      await new Promise((resolve) => { finishPull = resolve; });
+      return { revision: 0, snapshot: {} };
+    },
+    push: async () => { pushes++; return { ok: true, revision: 1 }; },
+    deleteRemote: async () => { deletes++; return { ok: true }; }
+  }});
+  sync.enable(true);
+
+  const pendingSync = sync.sync({ notes: ["local"] }, null);
+  await pullStarted;
+  const deleted = await sync.deleteRemote();
+  assert.equal(deleted.ok, true);
+  finishPull();
+
+  assert.deepEqual(await pendingSync, { ok: false, error: "sync-disabled" });
+  assert.equal(pushes, 0, "a read started before deletion must not lead to a later push");
+  assert.equal(deletes, 1);
+  assert.equal(sync.status().enabled, false);
+  assert.equal(sync.status().lastRevision, null);
+});
+
+test("remote deletion waits for an in-flight push and deletes after it settles", async () => {
+  let finishPush;
+  let announcePush;
+  const pushStarted = new Promise((resolve) => { announcePush = resolve; });
+  const order = [];
+  const sync = CloudSync.create({ transport: {
+    pull: async () => ({ revision: 0, snapshot: {} }),
+    push: async () => {
+      order.push("push-start");
+      announcePush();
+      await new Promise((resolve) => { finishPush = resolve; });
+      order.push("push-committed");
+      return { ok: true, revision: 1 };
+    },
+    deleteRemote: async () => { order.push("delete"); return { ok: true }; }
+  }});
+  sync.enable(true);
+
+  const pendingSync = sync.sync({ notes: ["local"] }, null);
+  await pushStarted;
+  const pendingDelete = sync.deleteRemote();
+  await Promise.resolve();
+  assert.deepEqual(order, ["push-start"], "delete must wait for an already-started write");
+  finishPush();
+
+  assert.deepEqual(await pendingSync, { ok: false, error: "sync-disabled" });
+  assert.deepEqual(await pendingDelete, { ok: true });
+  assert.deepEqual(order, ["push-start", "push-committed", "delete"]);
+  assert.equal(sync.status().enabled, false);
+  assert.equal(sync.status().lastRevision, null);
+});
