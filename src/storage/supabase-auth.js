@@ -127,17 +127,29 @@
       var session = readSession();
       if (!session) throw new Error("supabase-auth-required");
       if (session.expires_at > Math.floor(Date.now() / 1000) + 60) return session.access_token;
+      if (refreshPromise) return refreshPromise;
       if (!session.refresh_token) { clearSession(); throw new Error("supabase-auth-required"); }
-      try {
-        var refreshed = await request("/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh_token });
-        return writeSession(refreshed).access_token;
-      } catch (error) {
-        // A temporary network/server failure is not proof that the refresh token
-        // is invalid. Keep the session so the next explicit sync can retry.
-        // Supabase rejects invalid/expired refresh tokens with an auth HTTP error.
-        if (error && (error.status === 400 || error.status === 401)) clearSession();
-        throw error;
-      }
+
+      refreshPromise = (async function () {
+        try {
+          // Re-read after acquiring the shared refresh operation: another caller
+          // may already have renewed and rotated the refresh token.
+          var current = readSession();
+          if (!current) throw new Error("supabase-auth-required");
+          if (current.expires_at > Math.floor(Date.now() / 1000) + 60) return current.access_token;
+          if (!current.refresh_token) { clearSession(); throw new Error("supabase-auth-required"); }
+          var refreshed = await request("/auth/v1/token?grant_type=refresh_token", { refresh_token: current.refresh_token });
+          return writeSession(refreshed).access_token;
+        } catch (error) {
+          // A temporary network/server failure is not proof that the refresh token
+          // is invalid. Keep the session so the next explicit sync can retry.
+          if (error && (error.status === 400 || error.status === 401)) clearSession();
+          throw error;
+        } finally {
+          refreshPromise = null;
+        }
+      })();
+      return refreshPromise;
     }
 
     async function signOut() {
