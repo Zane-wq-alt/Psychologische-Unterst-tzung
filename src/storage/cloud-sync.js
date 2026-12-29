@@ -16,6 +16,7 @@
     var enabled = false;
     var enableGeneration = 0;
     var activePushes = [];
+    var deletingRemote = false;
     var lastRevision = options.revision == null ? null : options.revision;
 
     function configured() {
@@ -35,6 +36,7 @@
     }
 
     function enable(consent) {
+      if (deletingRemote) return { ok: false, error: "remote-delete-in-progress" };
       if (consent !== true) return { ok: false, error: "explicit-consent-required" };
       if (!configured()) return { ok: false, error: "backend-not-configured" };
       enabled = true;
@@ -49,6 +51,7 @@
     }
 
     async function sync(localSnapshot, localRevision) {
+      if (deletingRemote) return { ok: false, error: "remote-delete-in-progress" };
       if (!enabled) return { ok: false, error: "sync-disabled" };
       var operationGeneration = enableGeneration;
       if (localRevision === undefined) localRevision = lastRevision;
@@ -135,10 +138,12 @@
     async function deleteRemote() {
       // Deletion is a privacy boundary: invalidate reads that have not reached push,
       // prevent new pushes, and let already-started writes finish before deleting.
+      if (deletingRemote) return { ok: false, error: "remote-delete-in-progress" };
       if (!configured()) return { ok: false, error: "backend-not-configured" };
       if (!transport || typeof transport.deleteRemote !== "function") {
         return { ok: false, error: "remote-delete-not-supported" };
       }
+      deletingRemote = true;
       disable();
       try {
         var writes = activePushes.slice();
@@ -153,6 +158,8 @@
         return { ok: true };
       } catch (error) {
         return { ok: false, error: "remote-delete-failed", detail: error };
+      } finally {
+        deletingRemote = false;
       }
     }
 
