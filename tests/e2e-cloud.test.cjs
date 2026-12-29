@@ -419,3 +419,33 @@ test("locking while encryption is in flight prevents the prepared snapshot from 
   assert.equal(server.seen.length, 0, "no encrypted payload is sent after the vault is locked");
   assert.equal(server.row.revision, 0);
 });
+
+
+test("locking while passphrase re-wrapping is in flight cannot restore stale key state", async () => {
+  const server = fakeServer();
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  let finishRotation;
+  const crypto = {
+    ...Crypto,
+    rewrapPassphrase: async (...args) => {
+      announceStarted();
+      await new Promise((resolve) => { finishRotation = resolve; });
+      return Crypto.rewrapPassphrase(...args);
+    }
+  };
+  const device = E2ETransport.create({ transport: server.transport, crypto, cryptoOptions: FAST });
+  await device.e2e.setup(PASS);
+
+  const pending = device.e2e.changePassphrase("rotated while locking");
+  await started;
+  device.e2e.lock();
+  finishRotation();
+
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "e2e-state-changed");
+  assert.equal(device.e2e.state(), "locked");
+  await assert.rejects(device.push({ snapshot: secret, ifMatch: 0 }), { code: "e2e-locked" });
+  assert.equal(server.seen.length, 0);
+});
