@@ -274,7 +274,7 @@ function report(){var lim=addDays(td(),-14),c=S.ci.filter(function(x){return x.d
 function csv(){var q=function(v){return'"'+String(v==null?"":v).replace(/"/g,'""')+'"'};return"﻿"+["дата","время","настроение","энергия","сенсорика","тревога","соц_ресурс","маскинг","сон_ч","ел","пил","улица","отметки","заметка"].join(",")+"\n"+S.ci.map(function(c){return[c.d,tm(c.t),c.mood,c.en,c.sens,c.anx,c.soc,c.mask,c.sleep,c.ate?1:0,c.drank?1:0,c.out?1:0,(c.tags||[]).join("; "),c.n].map(q).join(",")}).join("\n")}
 function saveFile(name,data,type){try{var bl=new Blob([data],{type:type||"application/octet-stream"}),u=URL.createObjectURL(bl),an=document.createElement("a");an.href=u;an.download=name;document.body.appendChild(an);an.click();an.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);toast("Файл сохранён в «Загрузки»")}catch(e){toast("Не получилось сохранить файл")}}
 var pendingImportText=null;
-function previewJSON(txt){
+function previewJSON(txt,encrypted){
  var preview=STORAGE.previewImport(txt),panel=$("import-preview");
  if(!preview.ok){pendingImportText=null;if(panel){panel.hidden=true;panel.textContent=""}toast(preview.error=="invalid-json"?"Файл не является корректным JSON":"Структура копии не поддерживается","err");return}
  pendingImportText=txt;
@@ -284,7 +284,7 @@ function previewJSON(txt){
   var summary=document.createElement("p");
   summary.textContent="Записей: "+Object.keys(preview.recordCounts).map(function(k){return k+" — "+preview.recordCounts[k]}).join(", ")+". Текущие данные будут заменены.";
   panel.appendChild(summary);
-  var warning=document.createElement("p");warning.className="mut";warning.textContent="JSON не зашифрован. Убедитесь, что выбрали нужный файл.";
+  var warning=document.createElement("p");warning.className="mut";warning.textContent=encrypted?"Зашифрованный файл успешно расшифрован и проверен.":"Обычный JSON не зашифрован. Храните файл в безопасном месте.";
   panel.appendChild(warning);
   var row=document.createElement("div");row.className="row";
   var confirmButton=document.createElement("button");confirmButton.type="button";confirmButton.dataset.a="impconfirm";confirmButton.textContent="Подтвердить замену";
@@ -292,6 +292,21 @@ function previewJSON(txt){
   row.appendChild(confirmButton);row.appendChild(cancelButton);panel.appendChild(row);
  }
  toast("Копия проверена. Подтвердите замену отдельно","ok");
+}
+async function prepareBackupImport(txt){
+ var parsed;
+ try{parsed=JSON.parse(txt)}catch(_){previewJSON(txt,false);return}
+ if(!OporaLocalCrypto.isEnvelope(parsed)){previewJSON(txt,false);return}
+ var password=$("import-pass")?$("import-pass").value:"";
+ if(!password){toast("Введите пароль для зашифрованной копии","err");return}
+ try{
+  var plain=await OporaLocalCrypto.decryptText(txt,password);
+  previewJSON(plain,true);
+ }catch(error){
+  pendingImportText=null;
+  var panel=$("import-preview");if(panel){panel.hidden=true;panel.textContent=""}
+  toast(error&&error.code==="local-backup-wrong-password-or-damaged"?"Пароль неверен или файл повреждён":"Не удалось открыть зашифрованную копию: "+(error.code||"ошибка"),"err");
+ }
 }
 function importJSON(txt){
  var result=STORAGE.importText(txt);
