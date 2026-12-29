@@ -8,6 +8,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const base = fs.readFileSync(path.join(root, "supabase/migrations/202611170001_opora_snapshots.sql"), "utf8");
 const e2e = fs.readFileSync(path.join(root, "supabase/migrations/202611170002_e2e_only.sql"), "utf8");
+const serialized = fs.readFileSync(path.join(root, "supabase/migrations/202612290001_serialize_cloud_writes.sql"), "utf8");
 
 test("cloud snapshot table is owner-scoped and protected by RLS", () => {
   assert.match(base, /user_id\s+uuid\s+primary key\s+references auth\.users\(id\) on delete cascade/i);
@@ -32,4 +33,23 @@ test("server-side schema accepts only versioned encrypted E2E envelopes", () => 
   assert.match(e2e, /payload\s*\?\s*'ct'/i);
   assert.match(e2e, /payload\s*\?\s*'wraps'/i);
   assert.match(e2e, /not valid/i);
+});
+
+
+test("cloud push and delete serialize per user even when the snapshot row is absent", () => {
+  const lock = /pg_advisory_xact_lock\\s*\\(\\s*hashtextextended\\s*\\(\\s*v_user::text\\s*,\\s*0\\s*\\)\\s*\\)/i;
+  const pushStart = serialized.indexOf("create or replace function public.opora_sync_push");
+  const deleteStart = serialized.indexOf("create or replace function public.opora_sync_delete");
+  assert.notEqual(pushStart, -1);
+  assert.notEqual(deleteStart, -1);
+  const push = serialized.slice(pushStart, deleteStart);
+  const deletion = serialized.slice(deleteStart);
+  assert.match(push, lock, "push must acquire the per-user transaction lock");
+  assert.match(deletion, lock, "delete must acquire the same per-user transaction lock");
+  assert.ok(push.indexOf("pg_advisory_xact_lock") < push.indexOf("from public.opora_snapshots"),
+    "push lock must be acquired before checking whether the row exists");
+  assert.ok(deletion.indexOf("pg_advisory_xact_lock") < deletion.indexOf("delete from public.opora_snapshots"),
+    "delete lock must be acquired before deleting the row");
+  assert.match(serialized, /security invoker/i);
+  assert.match(serialized, /auth\\.uid\\(\\)/i);
 });
