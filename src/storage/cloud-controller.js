@@ -23,7 +23,15 @@
     var transport = options.transport || OporaE2ETransport.create({
       transport: OporaSupabaseTransport.create({
         url: config.url, anonKey: config.anonKey,
-        accessToken: function () { return auth.getAccessToken(); },
+        accessToken: function () {
+          var session = auth.getSession();
+          var key = accountKey(session);
+          if (!session || (key !== null && activeAccountKey !== null && key !== activeAccountKey)) {
+            invalidateIfSignedOut();
+            throw new Error("supabase-auth-required");
+          }
+          return auth.getAccessToken();
+        },
         fetch: options.fetch
       })
     });
