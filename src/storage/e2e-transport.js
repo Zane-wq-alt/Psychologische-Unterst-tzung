@@ -45,10 +45,26 @@
     // Что лежит в облаке: ничего / зашифрованный снимок. Открытый (нешифрованный) снимок отвергается.
     async function probe() {
       var remote = await inner.pull();
-      if (!remote || remote.revision === 0 || remote.revision === undefined) return { exists: false, revision: 0 };
+      if (!remote || remote.revision === 0 || remote.revision === undefined) {
+        if (dek) {
+          lock();
+          throw fail("e2e-vault-removed");
+        }
+        return { exists: false, revision: 0 };
+      }
       if (!crypto.isEnvelope(remote.snapshot)) throw fail("e2e-not-encrypted");
       crypto.checkEnvelope(remote.snapshot, cryptoOptions);
-      wraps = remote.snapshot.wraps;
+      var remoteFingerprint = wrapsFingerprint(remote.snapshot.wraps);
+      if (dek && wraps) {
+        var expectedFingerprint = wrapsDirty ? wrapsBaseFingerprint : wrapsFingerprint(wraps);
+        if (expectedFingerprint && expectedFingerprint !== remoteFingerprint) {
+          lock();
+          throw fail("e2e-key-wraps-changed");
+        }
+        if (!wrapsDirty) wraps = remote.snapshot.wraps;
+      } else {
+        wraps = remote.snapshot.wraps;
+      }
       return { exists: true, revision: remote.revision };
     }
 
