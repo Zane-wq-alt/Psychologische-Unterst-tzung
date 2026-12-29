@@ -327,3 +327,33 @@ test("remote deletion waits for an in-flight push and deletes after it settles",
   assert.equal(sync.status().enabled, false);
   assert.equal(sync.status().lastRevision, null);
 });
+
+
+test("cloud sync cannot be re-enabled or started while remote deletion is in progress", async () => {
+  let finishDelete;
+  let announceDelete;
+  const deleteStarted = new Promise((resolve) => { announceDelete = resolve; });
+  let pulls = 0;
+  const sync = CloudSync.create({ transport: {
+    pull: async () => { pulls++; return { revision: 0, snapshot: {} }; },
+    push: async () => ({ ok: true, revision: 1 }),
+    deleteRemote: async () => {
+      announceDelete();
+      await new Promise((resolve) => { finishDelete = resolve; });
+      return { ok: true };
+    }
+  }});
+  sync.enable(true);
+
+  const pendingDelete = sync.deleteRemote();
+  await deleteStarted;
+  assert.equal(sync.enable(true).error, "remote-delete-in-progress");
+  assert.equal((await sync.sync({ notes: ["must stay local"] }, null)).error, "remote-delete-in-progress");
+  assert.equal(pulls, 0, "no new remote read may begin during deletion");
+
+  finishDelete();
+  assert.deepEqual(await pendingDelete, { ok: true });
+  assert.equal(sync.status().enabled, false);
+  assert.equal(sync.status().lastRevision, null);
+  assert.equal(sync.enable(true).ok, true, "sync can be explicitly re-enabled after deletion settles");
+});
