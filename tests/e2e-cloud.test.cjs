@@ -449,3 +449,61 @@ test("locking while passphrase re-wrapping is in flight cannot restore stale key
   await assert.rejects(device.push({ snapshot: secret, ifMatch: 0 }), { code: "e2e-locked" });
   assert.equal(server.seen.length, 0);
 });
+
+
+test("locking while passphrase unlock is in flight cannot restore an unlocked vault", async () => {
+  const server = fakeServer();
+  const first = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await first.e2e.setup(PASS);
+  await first.push({ snapshot: secret, ifMatch: 0 });
+
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  let finishUnlock;
+  const crypto = {
+    ...Crypto,
+    unlockWithPassphrase: async (...args) => {
+      announceStarted();
+      await new Promise((resolve) => { finishUnlock = resolve; });
+      return Crypto.unlockWithPassphrase(...args);
+    }
+  };
+  const device = E2ETransport.create({ transport: server.transport, crypto, cryptoOptions: FAST });
+  const pending = device.e2e.unlock(PASS);
+  await started;
+  device.e2e.lock();
+  finishUnlock();
+
+  await assert.rejects(pending, { code: "e2e-state-changed" });
+  assert.equal(device.e2e.state(), "locked");
+  await assert.rejects(device.pull(), { code: "e2e-locked" });
+});
+
+test("locking while decrypt is in flight prevents plaintext from being returned", async () => {
+  const server = fakeServer();
+  const first = E2ETransport.create({ transport: server.transport, cryptoOptions: FAST });
+  await first.e2e.setup(PASS);
+  await first.push({ snapshot: secret, ifMatch: 0 });
+
+  let announceStarted;
+  const started = new Promise((resolve) => { announceStarted = resolve; });
+  let finishDecrypt;
+  const crypto = {
+    ...Crypto,
+    decryptSnapshot: async (...args) => {
+      announceStarted();
+      await new Promise((resolve) => { finishDecrypt = resolve; });
+      return Crypto.decryptSnapshot(...args);
+    }
+  };
+  const device = E2ETransport.create({ transport: server.transport, crypto, cryptoOptions: FAST });
+  await device.e2e.unlock(PASS);
+
+  const pending = device.pull();
+  await started;
+  device.e2e.lock();
+  finishDecrypt();
+
+  await assert.rejects(pending, { code: "e2e-state-changed" });
+  assert.equal(device.e2e.state(), "locked");
+});
