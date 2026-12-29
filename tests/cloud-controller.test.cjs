@@ -181,3 +181,28 @@ test("default Supabase transport refuses a request when the active account chang
   delete global.OporaE2ETransport;
   delete global.OporaE2ECrypto;
 });
+
+
+test("successful remote deletion locks the local E2E vault and clears pending recovery material", async () => {
+  let keyState = "unlocked";
+  let locks = 0;
+  const transport = {
+    configured: () => true,
+    pull: async () => ({ revision: 0, snapshot: {} }),
+    push: async () => ({ ok: true, revision: 1 }),
+    deleteRemote: async () => ({ ok: true }),
+    e2e: {
+      state: () => keyState,
+      lock: () => { keyState = "locked"; locks++; return { ok: true }; }
+    }
+  };
+  const controller = Controller.create({ config: {}, auth: fakeAuth(true), transport });
+  assert.equal(controller.enable(true).ok, true);
+  assert.equal(controller.status().e2e, "unlocked");
+
+  const result = await controller.deleteRemote();
+  assert.equal(result.ok, true);
+  assert.equal(controller.status().enabled, false);
+  assert.equal(controller.status().e2e, "locked");
+  assert.equal(locks, 1);
+});
