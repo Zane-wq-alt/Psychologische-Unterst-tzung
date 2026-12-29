@@ -144,3 +144,40 @@ test("switching accounts during sync locks the old vault and discards the old re
   assert.equal(controller.status().e2e, "locked");
   assert.equal(controller.status().pendingRemote, false);
 });
+
+
+test("default Supabase transport refuses a request when the active account changes mid-operation", async () => {
+  const SupabaseTransport = require("../src/storage/supabase-transport.js");
+  const E2ETransport = require("../src/storage/e2e-transport.js");
+  const E2ECrypto = require("../src/storage/e2e-crypto.js");
+  global.OporaSupabaseTransport = SupabaseTransport;
+  global.OporaE2ETransport = E2ETransport;
+  global.OporaE2ECrypto = E2ECrypto;
+
+  let reads = 0;
+  let tokenRequests = 0;
+  const auth = {
+    configured: () => true,
+    getSession: () => {
+      reads++;
+      return { user: { id: reads < 2 ? "account-a" : "account-b" } };
+    },
+    getAccessToken: async () => { tokenRequests++; return "token-for-current-account"; },
+    sendMagicLink: async () => ({ ok: true }),
+    signOut: async () => ({ ok: true })
+  };
+  const controller = Controller.create({
+    config: { url: "https://example.supabase.co", anonKey: "public-key" },
+    auth,
+    fetch: async () => { throw new Error("request must be stopped before fetch"); }
+  });
+
+  const result = await controller.e2eStart("a long enough passphrase", "a long enough passphrase");
+  assert.deepEqual(result, { ok: false, error: "auth-required" });
+  assert.equal(tokenRequests, 0, "the new account must not receive the old account's request");
+  assert.equal(controller.status().e2e, "locked");
+
+  delete global.OporaSupabaseTransport;
+  delete global.OporaE2ETransport;
+  delete global.OporaE2ECrypto;
+});
