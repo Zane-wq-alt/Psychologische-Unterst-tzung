@@ -5,7 +5,7 @@
 ## 1. Создать и настроить backend
 
 1. Создать отдельный проект Supabase. Регион и условия хранения выбрать после самостоятельной оценки требований к данным.
-2. В SQL Editor применить **все три миграции строго по порядку**:
+2. В SQL Editor применить **все четыре миграции строго по порядку**:
    - supabase/migrations/202611170001_opora_snapshots.sql
    - supabase/migrations/202611170002_e2e_only.sql
    - supabase/migrations/202612290001_serialize_cloud_writes.sql
