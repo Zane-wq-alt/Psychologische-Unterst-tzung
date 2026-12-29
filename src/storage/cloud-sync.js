@@ -14,6 +14,7 @@
     options = options || {};
     var transport = options.transport || null;
     var enabled = false;
+    var enableGeneration = 0;
     var lastRevision = options.revision == null ? null : options.revision;
 
     function configured() {
@@ -36,16 +37,19 @@
       if (consent !== true) return { ok: false, error: "explicit-consent-required" };
       if (!configured()) return { ok: false, error: "backend-not-configured" };
       enabled = true;
+      enableGeneration += 1;
       return { ok: true, status: status() };
     }
 
     function disable() {
       enabled = false;
+      enableGeneration += 1;
       return { ok: true, status: status() };
     }
 
     async function sync(localSnapshot, localRevision) {
       if (!enabled) return { ok: false, error: "sync-disabled" };
+      var operationGeneration = enableGeneration;
       if (localRevision === undefined) localRevision = lastRevision;
       if (!configured()) return { ok: false, error: "backend-not-configured" };
 
@@ -53,8 +57,10 @@
       try {
         remote = await transport.pull();
       } catch (error) {
+        if (operationGeneration !== enableGeneration || !enabled) return { ok: false, error: "sync-disabled" };
         return { ok: false, error: "remote-read-failed", detail: error };
       }
+      if (operationGeneration !== enableGeneration || !enabled) return { ok: false, error: "sync-disabled" };
 
       if (!remote || typeof remote !== "object" || remote.revision === null || remote.revision === undefined) {
         return { ok: false, error: "invalid-remote-response" };
@@ -92,6 +98,7 @@
           snapshot: localSnapshot,
           ifMatch: remoteRevision
         });
+        if (operationGeneration !== enableGeneration || !enabled) return { ok: false, error: "sync-disabled" };
         if (result && result.conflict === true) {
           return {
             ok: false,
@@ -110,6 +117,7 @@
         lastRevision = result.revision;
         return { ok: true, revision: result.revision, bootstrapped: remoteRevision === 0 };
       } catch (error) {
+        if (operationGeneration !== enableGeneration || !enabled) return { ok: false, error: "sync-disabled" };
         return { ok: false, error: "remote-write-failed", detail: error };
       }
     }
