@@ -14,6 +14,7 @@
     if (!store) { try { if (typeof sessionStorage !== "undefined") store = sessionStorage; } catch (_) {} }
     var fetchImpl = options.fetch || (typeof fetch === "function" ? fetch.bind(typeof globalThis !== "undefined" ? globalThis : null) : null);
     var memorySession = null;
+    var refreshPromise = null;
     var SESSION_KEY = "opora_supabase_session_v1";
 
     function configured() {
