@@ -98,3 +98,49 @@ test("lost authentication locks E2E keys and disables sync after a failed networ
   assert.equal(status.e2e, "locked");
   assert.equal(status.pendingRemote, false);
 });
+
+
+test("switching accounts during sync locks the old vault and discards the old result", async () => {
+  let session = { user: { id: "account-a", email: "a@example.com" } };
+  let keyState = "unlocked";
+  let syncEnabled = false;
+  let finishSync;
+  const sync = {
+    enable: (consent) => { if (consent !== true) return { ok: false }; syncEnabled = true; return { ok: true }; },
+    disable: () => { syncEnabled = false; return { ok: true }; },
+    status: () => ({ enabled: syncEnabled, lastRevision: 3 }),
+    sync: async () => await new Promise((resolve) => { finishSync = resolve; }),
+    deleteRemote: async () => ({ ok: true })
+  };
+  const auth = {
+    getSession: () => session,
+    configured: () => true,
+    signOut: async () => { session = null; return { ok: true }; }
+  };
+  const transport = {
+    configured: () => true,
+    e2e: {
+      state: () => keyState,
+      lock: () => { keyState = "locked"; return { ok: true }; }
+    }
+  };
+  const controller = Controller.create({ config: {}, auth, transport, sync });
+
+  assert.equal(controller.status().signedIn, true);
+  assert.equal(controller.enable(true).ok, true);
+  const pending = controller.sync({ ci: ["private account A data"] }, 3);
+  await Promise.resolve();
+  session = { user: { id: "account-b", email: "b@example.com" } };
+
+  const switched = controller.status();
+  assert.equal(switched.signedIn, false, "the switch is rejected for the current operation");
+  assert.equal(switched.enabled, false);
+  assert.equal(switched.e2e, "locked");
+  finishSync({ ok: true, revision: 4 });
+
+  const result = await pending;
+  assert.deepEqual(result, { ok: false, error: "auth-required" });
+  assert.equal(controller.status().signedIn, true, "the new account can be used after fresh vault unlock");
+  assert.equal(controller.status().e2e, "locked");
+  assert.equal(controller.status().pendingRemote, false);
+});
