@@ -58,7 +58,7 @@ ACT.savenow=function(){flushLocal();toast(localOK?"Сохранено на ус�
 ACT.cprep=function(b){copyText($("rp").value,b)};
 ACT.dlrep=function(){saveFile("opora-otchet.txt",$("rp").value)};
 ACT.dljson=function(){saveFile("opora-backup.json",STORAGE.exportText(S),"application/json")};
-ACT.dljsonenc=async function(){var pass=$("backup-pass")?$("backup-pass").value:"",confirmPass=$("backup-pass2")?$("backup-pass2").value:"";if(pass!==confirmPass){toast("Пароли не совпадают","err");return}try{var encrypted=await OporaLocalCrypto.encryptText(STORAGE.exportText(S),pass);saveFile("opora-backup.encrypted.json",encrypted,"application/json")}catch(e){toast(e&&e.code==="local-backup-password-too-short"?"Пароль должен содержать не менее 12 символов":"Не удалось зашифровать копию: "+(e.code||"ошибка"),"err")}};
+ACT.dljsonenc=async function(){var pass=$("backup-pass")?$("backup-pass").value:"",confirmPass=$("backup-pass2")?$("backup-pass2").value:"";if(pass!==confirmPass){toast("Пароли не совпадают","err");return}try{var encrypted=await OporaLocalCrypto.encryptText(STORAGE.exportText(S),pass);saveFile("opora-backup.encrypted.json",encrypted,"application/json");if($("backup-pass"))$("backup-pass").value="";if($("backup-pass2"))$("backup-pass2").value=""}catch(e){toast(e&&e.code==="local-backup-password-too-short"?"Пароль должен содержать не менее 12 символов":"Не удалось зашифровать копию: "+(e.code||"ошибка"),"err")}};
 ACT.dlcsv=function(){saveFile("opora-checkins.csv",csv())};
 ACT.imp=async function(){await prepareBackupImport($("jd").value)};
 ACT.impconfirm=function(){if(pendingImportText===null)return;if(!window.confirm("Заменить текущие данные проверенной копией? Перед заменой будет создана локальная резервная копия."))return;importJSON(pendingImportText)};
