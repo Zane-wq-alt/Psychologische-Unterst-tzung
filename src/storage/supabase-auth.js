@@ -21,12 +21,37 @@
       return /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(url) && !!anonKey && !!fetchImpl && !!store;
     }
 
+    // The legacy implicit-flow callback returns tokens in the URL fragment but
+    // no user object. Derive the stable account ID from the Supabase JWT claims
+    // so the cloud controller can invalidate a vault when the account changes.
+    // The API still verifies the token signature; this decode is only for local
+    // account isolation, not authentication.
+    function userFromAccessToken(token) {
+      if (typeof token !== "string") return null;
+      var parts = token.split(".");
+      if (parts.length !== 3 || !parts[1]) return null;
+      try {
+        var encoded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+        while (encoded.length % 4) encoded += "=";
+        var binary = atob(encoded);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        var claims = JSON.parse(new TextDecoder().decode(bytes));
+        if (!claims || typeof claims.sub !== "string" || !claims.sub) return null;
+        return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
+      } catch (_) { return null; }
+    }
+
     function readSession() {
       try {
         var raw = store && store.getItem(SESSION_KEY);
         if (!raw) return memorySession;
         var value = JSON.parse(raw);
-        return value && typeof value.access_token === "string" ? value : null;
+        if (!value || typeof value.access_token !== "string") return null;
+        if (!value.user || typeof value.user.id !== "string" || !value.user.id) {
+          value.user = userFromAccessToken(value.access_token);
+        }
+        return value.user && value.user.id ? value : null;
       } catch (_) { return memorySession; }
     }
 
@@ -35,11 +60,15 @@
         throw new Error("supabase-invalid-session");
       }
       var expiresAt = Number(value.expires_at) || Math.floor(Date.now() / 1000) + (Number(value.expires_in) || 3600);
+      var user = value.user && typeof value.user.id === "string" && value.user.id
+        ? { id: value.user.id, email: typeof value.user.email === "string" ? value.user.email : null }
+        : userFromAccessToken(value.access_token);
+      if (!user || !user.id) throw new Error("supabase-invalid-session-user");
       memorySession = {
         access_token: value.access_token,
         refresh_token: value.refresh_token,
         expires_at: expiresAt,
-        user: value.user && typeof value.user === "object" ? { id: value.user.id || null, email: value.user.email || null } : null
+        user: user
       };
       try { store.setItem(SESSION_KEY, JSON.stringify(memorySession)); }
       catch (_) { throw new Error("supabase-session-storage-failed"); }
@@ -101,7 +130,7 @@
             access_token: accessToken,
             refresh_token: refreshToken,
             expires_in: Number(fragment.get("expires_in")) || 3600,
-            user: null
+            user: userFromAccessToken(accessToken)
           });
           if (historyLike && typeof historyLike.replaceState === "function" && locationLike) {
             historyLike.replaceState({}, "", (locationLike.pathname || "/") + (params.toString() ? "?" + params.toString() : ""));
