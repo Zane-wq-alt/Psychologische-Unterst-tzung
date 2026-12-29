@@ -58,8 +58,9 @@ ACT.savenow=function(){flushLocal();toast(localOK?"Сохранено на ус�
 ACT.cprep=function(b){copyText($("rp").value,b)};
 ACT.dlrep=function(){saveFile("opora-otchet.txt",$("rp").value)};
 ACT.dljson=function(){saveFile("opora-backup.json",STORAGE.exportText(S),"application/json")};
+ACT.dljsonenc=async function(){var pass=$("backup-pass")?$("backup-pass").value:"",confirmPass=$("backup-pass2")?$("backup-pass2").value:"";if(pass!==confirmPass){toast("Пароли не совпадают","err");return}try{var encrypted=await OporaLocalCrypto.encryptText(STORAGE.exportText(S),pass);saveFile("opora-backup.encrypted.json",encrypted,"application/json")}catch(e){toast(e&&e.code==="local-backup-password-too-short"?"Пароль должен содержать не менее 12 символов":"Не удалось зашифровать копию: "+(e.code||"ошибка"),"err")}};
 ACT.dlcsv=function(){saveFile("opora-checkins.csv",csv())};
-ACT.imp=function(){previewJSON($("jd").value)};
+ACT.imp=async function(){await prepareBackupImport($("jd").value)};
 ACT.impconfirm=function(){if(pendingImportText===null)return;if(!window.confirm("Заменить текущие данные проверенной копией? Перед заменой будет создана локальная резервная копия."))return;importJSON(pendingImportText)};
 ACT.impcancel=function(){pendingImportText=null;var panel=$("import-preview");if(panel){panel.hidden=true;panel.textContent=""}toast("Импорт отменён")};
 ACT.erarm=function(b){window._er=b.dataset.v=="1";go("rep")};
@@ -91,7 +92,7 @@ document.addEventListener("change",function(e){var t=e.target;
  else if((t.dataset&&t.dataset.m)||t.id=="avol"){sv()}
  else if(t.dataset&&t.dataset.a=="spt"){ACT.spt(t)}
  else if(t.dataset&&t.dataset.a=="sttask"){ACT.sttask(t)}
- else if(t.id=="imf"&&t.files&&t.files[0]){var r=new FileReader();r.onload=function(){previewJSON(String(r.result))};r.readAsText(t.files[0])}});
+ else if(t.id=="imf"&&t.files&&t.files[0]){var r=new FileReader();r.onload=function(){prepareBackupImport(String(r.result))};r.readAsText(t.files[0])}});
 var slT=0;function svLater(){clearTimeout(slT);slT=setTimeout(sv,500)}
 function profUpd(){var c=completeness(),m=$("pm"),t=$("pmt");if(m)m.style.width=c+"%";if(t)t.textContent="Заполнено на "+c+"%";toast("Сохранено")}
 document.addEventListener("input",function(e){var t=e.target;if(t.dataset&&t.dataset.m){S.ui.snd.mix[t.dataset.m]=+t.value;var ml=$("mv_"+t.dataset.m);if(ml)ml.textContent=t.value;aApply();svLater()}if(t.id=="avol"){S.ui.snd.vol=+t.value;var vl=$("vo");if(vl)vl.textContent=t.value;aApply();svLater()}if(t.type=="range"&&t.id&&t.id.indexOf("s_")==0){var l=$("o_"+t.id.slice(2));if(l)l.textContent=t.value}});
