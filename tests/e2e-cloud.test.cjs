@@ -507,3 +507,60 @@ test("locking while decrypt is in flight prevents plaintext from being returned"
   await assert.rejects(pending, { code: "e2e-state-changed" });
   assert.equal(device.e2e.state(), "locked");
 });
+
+
+test("revoking sync consent during remote read prevents the subsequent push", async () => {
+  let announcePull;
+  const pullStarted = new Promise((resolve) => { announcePull = resolve; });
+  let finishPull;
+  let pushes = 0;
+  const transport = {
+    configured: () => true,
+    pull: async () => {
+      announcePull();
+      await new Promise((resolve) => { finishPull = resolve; });
+      return { revision: 0, snapshot: {} };
+    },
+    push: async () => { pushes++; return { ok: true, revision: 1 }; }
+  };
+  const sync = CloudSync.create({ transport });
+  sync.enable(true);
+  const pending = sync.sync({ notes: ["local"] }, null);
+  await pullStarted;
+  sync.disable();
+  finishPull();
+
+  assert.deepEqual(await pending, { ok: false, error: "sync-disabled" });
+  assert.equal(pushes, 0, "no write starts after consent is revoked");
+  assert.equal(sync.status().lastRevision, null);
+});
+
+test("revoking sync consent during an in-flight push does not mark uncertain data as synced", async () => {
+  let announcePush;
+  const pushStarted = new Promise((resolve) => { announcePush = resolve; });
+  let finishPush;
+  let remoteRevision = 0;
+  const transport = {
+    configured: () => true,
+    pull: async () => ({ revision: remoteRevision, snapshot: {} }),
+    push: async () => {
+      announcePush();
+      await new Promise((resolve) => { finishPush = resolve; });
+      remoteRevision = 1;
+      return { ok: true, revision: 1 };
+    }
+  };
+  const sync = CloudSync.create({ transport });
+  sync.enable(true);
+  const pending = sync.sync({ notes: ["local"] }, null);
+  await pushStarted;
+  sync.disable();
+  finishPush();
+
+  assert.deepEqual(await pending, { ok: false, error: "sync-disabled" });
+  assert.equal(remoteRevision, 1, "an already-started request cannot be recalled");
+  assert.equal(sync.status().lastRevision, null, "uncertain completion is not committed locally");
+  sync.enable(true);
+  const retry = await sync.sync({ notes: ["local"] }, null);
+  assert.equal(retry.error, "remote-available", "retry surfaces the remote copy instead of overwriting it");
+});
