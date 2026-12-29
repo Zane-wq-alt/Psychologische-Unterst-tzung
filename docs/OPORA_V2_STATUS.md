@@ -190,3 +190,11 @@
 5. Отдельно решить вопрос незашифрованных JSON exports и local backups, а также лимита localStorage.
 
 Ограничения проекта сохраняются: main не изменять; merge, release и production deployment без отдельного разрешения не выполнять.
+
+
+## Результат CI после ревизии — 2026-12-29
+
+- Проверенный кодовый/документационный снимок: commit b76cbfb9cba5ca758af9b191d5d104d033ec3cf0.
+- GitHub Actions run 52506594664 завершился success: JavaScript syntax check пройден; 172/172 unit tests; 10/10 Chromium browser smoke tests.
+- Run: https://github.com/Zane-wq-alt/Psychologische-Unterst-tzung/actions/runs/52506594664
+- Проверка выполнялась в GitHub Actions на Ubuntu с Node.js 22 и headless Chromium. Она не заменяет ручную проверку Android/iOS и реальную проверку Supabase.
