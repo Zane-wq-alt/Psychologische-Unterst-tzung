@@ -93,10 +93,19 @@
 
     async function changePassphrase(newPassphrase) {
       if (!dek || !wraps) throw fail("e2e-locked");
-      wrapsBaseFingerprint = wrapsFingerprint(wraps);
-      wraps = await crypto.rewrapPassphrase(dek, wraps, newPassphrase, cryptoOptions);
-      wrapsDirty = true;
+      var currentDek = dek;
+      var currentWraps = wraps;
+      // Invalidate any encryption already in progress before awaiting KDF work.
       wrapsGeneration += 1;
+      var rotationGeneration = wrapsGeneration;
+      var nextWraps = await crypto.rewrapPassphrase(currentDek, currentWraps, newPassphrase, cryptoOptions);
+      // A lock or another rotation may have happened while the KDF was running.
+      if (rotationGeneration !== wrapsGeneration || dek !== currentDek || wraps !== currentWraps) {
+        return { ok: false, error: "e2e-state-changed" };
+      }
+      wrapsBaseFingerprint = wrapsFingerprint(currentWraps);
+      wraps = nextWraps;
+      wrapsDirty = true;
       return { ok: true, needsSync: true };
     }
 
